@@ -1,0 +1,17 @@
+{
+  "$schema": "https://fzcpp.github.io/lowpoly-game/lowpoly.schema.json",
+  "id": "metro-dash",
+  "title": "地铁疾跑 3D",
+  "subtitle": "Night Line · 无尽跑酷",
+  "description": "在霓虹地铁线上高速奔跑。左右变道、起跳、滑铲，躲开列车和路障，收集金币，冲击最高分。",
+  "tags": ["跑酷", "无尽", "3D", "单人"],
+  "status": "playable",
+  "entry": "index.html",
+  "cover": "cover.jpg",
+  "accent": "#ffb238",
+  "featured": true,
+  "order": 20,
+  "players": "1 人",
+  "genre": "无尽跑酷",
+  "repo": "https://github.com/Fzcpp/metro-dash"
+}

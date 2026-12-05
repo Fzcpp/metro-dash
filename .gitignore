@@ -1,0 +1,20 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak
+
+# Node
+node_modules/
+
+# Build output
+dist/
+site/
+
+# Generated previews (the GLBs are committed)
+assets/models/generated/preview_*.png
+assets/models/generated/_*
+
+# Local captures
+screenshots/

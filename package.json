@@ -1,0 +1,16 @@
+{
+  "name": "metro-dash",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "地铁疾跑 3D：原创低多边形无尽跑酷。",
+  "scripts": {
+    "models": "node tools/build_models.mjs",
+    "build": "esbuild src/main.ts --bundle --format=esm --outfile=dist/game.js",
+    "stage": "node tools/stage-site.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.160.0"
+  }
+}

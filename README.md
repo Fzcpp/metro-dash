@@ -1,0 +1,74 @@
+# 地铁疾跑 3D
+
+`LOWPOLY 游戏厅` 的第二个游戏：原创低多边形无尽跑酷。在霓虹地铁线上一直向前，变道、起跳、滑铲，躲开列车和路障，收集金币。
+
+> 非官方、非商业的原创学习项目，与《Subway Surfers / 地铁跑酷》及其发行商无关联；没有使用其素材、角色、音乐或名称。
+
+## 玩法
+
+- 三车道无尽跑酷，速度随距离提升。
+- 路障要跳过；低矮闸门要滑铲；列车要变道躲开。
+- 金币加分，最高分保存在本地。
+- 支持键盘、手机滑动和屏幕方向键。
+
+## 操作
+
+| 操作 | 键盘 |
+| --- | --- |
+| 左 / 右变道 | `A` `D` / `←` `→` |
+| 跳跃 | `W` / `↑` / `Space` |
+| 滑铲 | `S` / `↓` |
+| 暂停 | `P` / `Esc` |
+| 重开 | 结算界面 `R` / `Enter` |
+| 音效开关 | `M` |
+
+手机：左右滑动变道，上滑跳跃，下滑滑铲；也可以使用底部方向键。
+
+## 本地运行
+
+```powershell
+npm install
+npm run build
+npm run stage
+python -m http.server 8765 --directory site
+# 打开 http://127.0.0.1:8765/
+```
+
+也可以直接由 `lowpoly-game` 总站构建，入口是 `games/metro-dash/index.html`。
+
+## 资产
+
+- 角色、三种障碍和金币是正式的 forma 模型：
+  - 源文件：`assets/models/src/*.forma`
+  - 导出 GLB：`assets/models/generated/*.glb`（已提交）
+  - 重新导出：`npm run models`（需要全局 `forma` 命令）
+- 无尽赛道、城市和霓虹窗是运行时关卡生成器拼装的布局，不使用固定关卡资源。
+- 所有贴图/音效都是运行时程序生成，没有外部 CDN 或版权素材。
+
+## 构建
+
+```powershell
+npm run build   # esbuild → dist/game.js
+npm run stage   # 复制 index/styles/game.js + GLB 到 site/
+npm run models  # 仅在修改 .forma 后需要
+```
+
+改了 `src/` 后要 bump `index.html` 里的 `game.js?v=NN`；改了 `styles.css` 要 bump 对应版本。
+
+## 目录
+
+```text
+src/
+  main.ts       应用外壳、UI、输入、主循环
+  world.ts      无尽赛道/城市生成、障碍/金币、碰撞
+  runner.ts     forma 角色的运行时骨骼与动画
+  visuals.ts    天空、接触阴影、程序化材质/贴图
+  audio.ts      声音合成
+  config.ts     车道/速度/玩家尺寸
+assets/models/
+  src/          forma 源文件
+  generated/    已提交的 GLB
+tools/
+  build_models.mjs  forma → GLB
+  stage-site.mjs    生成 site/
+```

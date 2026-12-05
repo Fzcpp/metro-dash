@@ -1,0 +1,2 @@
+coin = cyl(0.18, 0.06, 8) | rot(90, 0, 0) | mat("coin_gold", color=(1.00, 0.79, 0.24), roughness=0.22, metallic=0.72, emissive=(0.30, 0.16, 0.00))
+rim = cyl(0.135, 0.065, 8) | rot(90, 0, 0) | mat("coin_light", color=(1.00, 0.92, 0.58), roughness=0.20, metallic=0.62, emissive=(0.42, 0.25, 0.02))

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b16">
+<title>地铁疾跑 3D · NIGHT LINE</title>
+<meta name="description" content="地铁疾跑 3D：三车道无尽跑酷。变道、跳跃、滑铲，躲开列车和路障，收集金币。">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body class="state-ready">
+<canvas id="stage" aria-label="地铁疾跑 3D 游戏画面"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+
+<div class="hud" id="hud" aria-live="polite">
+  <div class="hud-stats">
+    <div class="stat stat-main">
+      <span>得分</span>
+      <strong id="score">0</strong>
+      <small id="distance">0 m</small>
+    </div>
+    <div class="stat">
+      <span>金币</span>
+      <strong class="gold" id="coins">0</strong>
+    </div>
+    <div class="stat stat-best">
+      <span>最高</span>
+      <strong id="best">0</strong>
+    </div>
+  </div>
+  <div class="hud-actions">
+    <button class="icon-btn" id="sound-btn" type="button" title="音效开关" aria-label="音效开关">♪</button>
+    <button class="icon-btn pause-btn" id="pause-btn" type="button" title="暂停" aria-label="暂停">Ⅱ</button>
+  </div>
+</div>
+
+<div class="overlay" id="start-overlay">
+  <section class="panel start-panel">
+    <p class="eyebrow"><span></span> NIGHT LINE · 无尽跑酷</p>
+    <h1>地铁<br><em>疾跑 3D</em></h1>
+    <p class="lead">霓虹地铁线没有终点。左右变道、起跳、滑铲，躲开列车和路障，把金币带回来。</p>
+    <div class="keys" aria-label="操作方式">
+      <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 变道</span>
+      <span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>空格</kbd> 跳跃</span>
+      <span><kbd>S</kbd> / <kbd>↓</kbd> 滑铲</span>
+      <span><kbd>P</kbd> / <kbd>Esc</kbd> 暂停</span>
+    </div>
+    <button class="btn primary" id="start-btn" type="button" disabled>正在载入…</button>
+    <p class="hint">手机上左右/上下滑动屏幕；也可以使用底部方向键。</p>
+    <p class="best-line">历史最高 <b id="start-best">0</b></p>
+  </section>
+</div>
+
+<div class="overlay" id="pause-overlay" hidden>
+  <section class="panel compact">
+    <p class="eyebrow"><span></span> PAUSED</p>
+    <h2>已暂停</h2>
+    <p class="lead">喘口气，地铁不会跑掉。</p>
+    <div class="menu">
+      <button class="btn primary" id="resume-btn" type="button">继续奔跑 <kbd>P</kbd></button>
+      <button class="btn ghost" id="pause-restart" type="button">重新开始</button>
+      <button class="btn ghost" id="pause-exit" type="button">返回游戏厅</button>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="over-overlay" hidden>
+  <section class="panel">
+    <p class="eyebrow"><span></span> RUN OVER</p>
+    <h2>本次结束</h2>
+    <div class="result">
+      <div><span>得分</span><b id="final-score">0</b></div>
+      <div><span>金币</span><b id="final-coins">0</b></div>
+      <div><span>距离</span><b id="final-distance">0 m</b></div>
+    </div>
+    <p class="best-line">历史最高 <b id="final-best">0</b></p>
+    <div class="actions">
+      <button class="btn primary" id="again-btn" type="button">再跑一次 <kbd>R</kbd></button>
+      <button class="btn ghost" id="over-exit" type="button">返回游戏厅</button>
+    </div>
+    <p class="hint">按 <kbd>R</kbd> 或 <kbd>Enter</kbd> 直接重开。</p>
+  </section>
+</div>
+
+<div class="touch-pad" id="touch-pad" aria-label="触摸操作">
+  <button type="button" data-action="up" aria-label="跳跃">↑</button>
+  <button type="button" data-action="left" aria-label="向左变道">←</button>
+  <button type="button" data-action="down" aria-label="滑铲">↓</button>
+  <button type="button" data-action="right" aria-label="向右变道">→</button>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="game.js?v=1"></script>
+</body>
+</html>

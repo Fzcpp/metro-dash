@@ -1,0 +1,409 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { BEST_KEY } from './config';
+import { Sfx } from './audio';
+import { Runner } from './runner';
+import { World } from './world';
+import { createSky, createSkyline } from './visuals';
+
+type GameState = 'ready' | 'running' | 'paused' | 'crash' | 'over';
+
+const $ = (id: string) => document.getElementById(id)!;
+const canvas = $('stage') as HTMLCanvasElement;
+const startBtn = $('start-btn') as HTMLButtonElement;
+const startOverlay = $('start-overlay');
+const pauseOverlay = $('pause-overlay');
+const overOverlay = $('over-overlay');
+const scoreEl = $('score');
+const distanceEl = $('distance');
+const coinsEl = $('coins');
+const bestEl = $('best');
+const startBestEl = $('start-best');
+const finalScoreEl = $('final-score');
+const finalCoinsEl = $('final-coins');
+const finalDistanceEl = $('final-distance');
+const finalBestEl = $('final-best');
+const soundBtn = $('sound-btn') as HTMLButtonElement;
+const pauseBtn = $('pause-btn') as HTMLButtonElement;
+const toastEl = $('toast');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x141027, 42, 180);
+scene.add(createSky());
+scene.add(createSkyline());
+
+scene.add(new THREE.HemisphereLight(0x94b2ff, 0x2c1a1f, 0.9));
+const sun = new THREE.DirectionalLight(0xffb070, 2.5);
+sun.position.set(-14, 26, 12);
+const fill = new THREE.DirectionalLight(0x6f8cff, 0.55);
+fill.position.set(14, 9, -16);
+const rim = new THREE.DirectionalLight(0xff5fd0, 0.34);
+rim.position.set(-10, 12, -22);
+scene.add(sun, fill, rim);
+
+const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 500);
+let baseX = 0;
+let baseY = 5.2;
+let baseZ = 8.8;
+let lookY = 1.15;
+
+const sfx = new Sfx();
+const loader = new GLTFLoader();
+let world: World;
+let runner: Runner;
+
+const MODEL_ROOT = 'assets/models/generated/';
+try {
+  const [runnerGltf, barrierGltf, overheadGltf, trainGltf, coinGltf] = await Promise.all([
+    loader.loadAsync(`${MODEL_ROOT}metro_runner.glb`),
+    loader.loadAsync(`${MODEL_ROOT}metro_barrier.glb`),
+    loader.loadAsync(`${MODEL_ROOT}metro_overhead.glb`),
+    loader.loadAsync(`${MODEL_ROOT}metro_train.glb`),
+    loader.loadAsync(`${MODEL_ROOT}metro_coin.glb`),
+  ]);
+  world = new World(scene, {
+    barrier: barrierGltf.scene,
+    overhead: overheadGltf.scene,
+    train: trainGltf.scene,
+    coin: coinGltf.scene,
+  });
+  runner = new Runner(scene, runnerGltf.scene);
+  startBtn.disabled = false;
+  startBtn.innerHTML = '开始奔跑 <kbd>Enter</kbd>';
+} catch (error) {
+  console.error('metro-dash models failed to load', error);
+  startBtn.textContent = '模型载入失败';
+  throw error;
+}
+
+let state: GameState = 'ready';
+let crashTimer = 0;
+let shake = 0;
+let best = readBest();
+let lastHudScore = -1;
+let lastHudDistance = -1;
+let lastHudCoins = -1;
+let milestone = 300;
+
+function readBest(): number {
+  try {
+    return Math.max(0, Number(localStorage.getItem(BEST_KEY) ?? 0) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest(value: number): void {
+  try {
+    localStorage.setItem(BEST_KEY, String(value));
+  } catch {}
+}
+
+function format(n: number): string {
+  return Math.floor(n).toLocaleString('zh-CN');
+}
+
+function fit(): void {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(w, h, false);
+  const aspect = w / h;
+  camera.aspect = aspect;
+  if (aspect < 0.92) {
+    // Keep the camera below the overhead gantry sign; a high portrait camera
+    // looks straight through the first "NIGHT LINE" beam and hides the runner.
+    baseY = 6.8;
+    baseZ = 14.5;
+    lookY = 1.0;
+    camera.fov = 58;
+  } else {
+    baseY = 5.2;
+    baseZ = 8.8;
+    lookY = 1.15;
+    camera.fov = 52;
+  }
+  camera.position.set(baseX, baseY, baseZ);
+  camera.lookAt(0, lookY, -7);
+  camera.updateProjectionMatrix();
+}
+
+function setState(next: GameState): void {
+  state = next;
+  document.body.className = `state-${next}`;
+  startOverlay.hidden = next !== 'ready';
+  pauseOverlay.hidden = next !== 'paused';
+  overOverlay.hidden = next !== 'over';
+  if (next === 'ready') {
+    startBestEl.textContent = format(best);
+  }
+  if (next === 'over') {
+    finalScoreEl.textContent = format(world.score);
+    finalCoinsEl.textContent = format(world.coins);
+    finalDistanceEl.textContent = `${format(world.distance)} m`;
+    finalBestEl.textContent = format(best);
+  }
+}
+
+function updateHud(force = false): void {
+  const score = world.score;
+  const distance = Math.floor(world.distance);
+  if (force || score !== lastHudScore) {
+    scoreEl.textContent = format(score);
+    lastHudScore = score;
+  }
+  if (force || distance !== lastHudDistance) {
+    distanceEl.textContent = `${format(distance)} m`;
+    lastHudDistance = distance;
+  }
+  if (force || world.coins !== lastHudCoins) {
+    coinsEl.textContent = format(world.coins);
+    lastHudCoins = world.coins;
+  }
+  bestEl.textContent = format(best);
+}
+
+function updateSoundButton(): void {
+  soundBtn.textContent = sfx.enabled ? '♪' : '×';
+  soundBtn.classList.toggle('is-muted', !sfx.enabled);
+  soundBtn.setAttribute('aria-label', sfx.enabled ? '关闭音效' : '开启音效');
+  soundBtn.title = sfx.enabled ? '关闭音效' : '开启音效';
+}
+
+function startRun(): void {
+  sfx.ensure();
+  world.reset();
+  runner.reset();
+  lastHudScore = -1;
+  lastHudDistance = -1;
+  lastHudCoins = -1;
+  milestone = 300;
+  crashTimer = 0;
+  shake = 0;
+  setState('running');
+  updateHud(true);
+  sfx.start();
+}
+
+function pauseRun(): void {
+  if (state !== 'running') return;
+  setState('paused');
+}
+
+function resumeRun(): void {
+  if (state !== 'paused') return;
+  setState('running');
+}
+
+function crash(): void {
+  if (state !== 'running') return;
+  setState('crash');
+  crashTimer = 0;
+  shake = 1;
+  runner.crash();
+  sfx.crash();
+}
+
+function endRun(): void {
+  if (state === 'over') return;
+  if (world.score > best) {
+    best = world.score;
+    saveBest(best);
+  }
+  updateHud(true);
+  setState('over');
+}
+
+function exitToHub(): void {
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: 'lowpoly:exit', game: 'metro-dash' }, '*');
+    return;
+  }
+  if (history.length > 1) history.back();
+  else window.location.reload();
+}
+
+function action(kind: 'left' | 'right' | 'jump' | 'slide'): void {
+  if (state !== 'running') return;
+  if (kind === 'left' || kind === 'right') {
+    if (runner.move(kind === 'left' ? -1 : 1)) sfx.lane();
+    return;
+  }
+  if (kind === 'jump') {
+    if (runner.jump()) sfx.jump();
+    return;
+  }
+  if (runner.startSlide()) sfx.slide();
+}
+
+function toast(text: string): void {
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  window.clearTimeout((toast as any)._timer);
+  (toast as any)._timer = window.setTimeout(() => {
+    toastEl.hidden = true;
+  }, 1400);
+}
+
+function updateCamera(dt: number): void {
+  const targetX = runner.x * 0.16;
+  const follow = 1 - Math.exp(-dt * 4.2);
+  camera.position.x += (targetX - camera.position.x) * follow;
+  camera.position.y = baseY;
+  camera.position.z = baseZ;
+  if (shake > 0) {
+    shake = Math.max(0, shake - dt * 2.8);
+    camera.position.x += (Math.random() - 0.5) * shake * 0.3;
+    camera.position.y += (Math.random() - 0.5) * shake * 0.22;
+  }
+  camera.lookAt(camera.position.x * 0.35, lookY, -7);
+}
+
+// ---------------------------------------------------------------- input
+
+window.addEventListener('keydown', event => {
+  const code = event.code;
+  const handled = [
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS',
+    'Space', 'Enter', 'KeyP', 'Escape', 'KeyR', 'KeyM',
+  ].includes(code);
+  if (handled) event.preventDefault();
+
+  if (code === 'KeyM') {
+    sfx.toggle();
+    updateSoundButton();
+    return;
+  }
+
+  if (code === 'Enter' || code === 'Space') {
+    if (state === 'ready' || state === 'over') { startRun(); return; }
+    if (state === 'paused') { resumeRun(); return; }
+    if (state === 'running' && code === 'Space') action('jump');
+    return;
+  }
+
+  if (code === 'KeyP' || code === 'Escape') {
+    if (state === 'running') pauseRun();
+    else if (state === 'paused') resumeRun();
+    return;
+  }
+
+  if (code === 'KeyR') {
+    if (state === 'over') startRun();
+    return;
+  }
+
+  if (state !== 'running') return;
+  if (code === 'ArrowLeft' || code === 'KeyA') action('left');
+  else if (code === 'ArrowRight' || code === 'KeyD') action('right');
+  else if (code === 'ArrowUp' || code === 'KeyW') action('jump');
+  else if (code === 'ArrowDown' || code === 'KeyS') action('slide');
+});
+
+let swipeStart: { x: number; y: number } | null = null;
+canvas.addEventListener('pointerdown', event => {
+  swipeStart = { x: event.clientX, y: event.clientY };
+  canvas.setPointerCapture?.(event.pointerId);
+});
+canvas.addEventListener('pointerup', event => {
+  if (!swipeStart || state !== 'running') { swipeStart = null; return; }
+  const dx = event.clientX - swipeStart.x;
+  const dy = event.clientY - swipeStart.y;
+  swipeStart = null;
+  if (Math.abs(dx) < 26 && Math.abs(dy) < 26) return;
+  if (Math.abs(dx) > Math.abs(dy)) action(dx < 0 ? 'left' : 'right');
+  else action(dy < 0 ? 'jump' : 'slide');
+});
+canvas.addEventListener('pointercancel', () => { swipeStart = null; });
+
+$('touch-pad').addEventListener('pointerdown', event => {
+  const target = (event.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
+  if (!target) return;
+  event.preventDefault();
+  action(target.dataset.action as 'left' | 'right' | 'jump' | 'slide');
+});
+
+$('start-btn').addEventListener('click', startRun);
+$('resume-btn').addEventListener('click', resumeRun);
+$('pause-restart').addEventListener('click', startRun);
+$('pause-exit').addEventListener('click', exitToHub);
+$('again-btn').addEventListener('click', startRun);
+$('over-exit').addEventListener('click', exitToHub);
+pauseBtn.addEventListener('click', () => {
+  if (state === 'running') pauseRun();
+  else if (state === 'paused') resumeRun();
+});
+soundBtn.addEventListener('click', () => {
+  sfx.toggle();
+  updateSoundButton();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && state === 'running') pauseRun();
+});
+
+// A small debug handle, consistent with boxhead's window.__game. The hub
+// itself never depends on it, but it makes smoke tests much easier.
+(window as any).__metro = {
+  world,
+  runner,
+  camera,
+  scene,
+  start: startRun,
+  pause: pauseRun,
+  get state() { return state; },
+  get best() { return best; },
+};
+
+// ---------------------------------------------------------------- loop
+
+window.addEventListener('resize', fit);
+
+fit();
+runner.reset();
+setState('ready');
+updateSoundButton();
+updateHud(true);
+
+// Small capture/testing helpers; the normal hub entry has no query string.
+const debugParams = new URLSearchParams(location.search);
+if (debugParams.get('hud') === '0') $('hud').style.display = 'none';
+if (debugParams.get('autostart') === '1') startRun();
+
+const clock = new THREE.Clock();
+function frame(): void {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (state === 'running' || state === 'crash') {
+    const result = world.update(dt, runner.x, runner.y, runner.height, state === 'crash');
+    runner.update(dt, world.speed, state);
+    if (result.picked > 0) {
+      sfx.coin();
+    }
+    if (result.hit && state === 'running') crash();
+    if (state === 'crash') {
+      crashTimer += dt;
+      if (crashTimer > 0.95) endRun();
+    }
+    if (world.distance >= milestone && state === 'running') {
+      toast(`速度提升 · ${milestone} m`);
+      milestone += 300;
+    }
+    updateHud();
+  } else {
+    runner.update(dt, 0, state);
+  }
+
+  updateCamera(dt);
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(frame);
