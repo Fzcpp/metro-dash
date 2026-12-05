@@ -89,10 +89,70 @@ export function box(
 }
 
 export function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  if (!parts.length) throw new Error('mergeParts received no geometry');
+  if (parts.length === 1) return parts[0];
   const merged = mergeGeometries(parts, false);
   if (!merged) throw new Error('mergeGeometries failed');
   parts.forEach(part => part.dispose());
   return merged;
+}
+
+/**
+ * Collapse a GlTF model into one mesh per material. This keeps the source
+ * models readable (forma parts) but cuts draw calls sharply for clones.
+ */
+export function mergeModelByMaterial(root: THREE.Object3D): THREE.Group {
+  root.updateMatrixWorld(true);
+  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  root.traverse(obj => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!material) return;
+    const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    geo.deleteAttribute('uv');
+    const bucket = buckets.get(material) ?? [];
+    bucket.push(geo);
+    buckets.set(material, bucket);
+  });
+  const group = new THREE.Group();
+  for (const [material, parts] of buckets) {
+    const geometry = mergeParts(parts);
+    group.add(new THREE.Mesh(geometry, material));
+  }
+  return group;
+}
+
+/** Flatten a multi-material prop into one vertex-coloured geometry. */
+export function mergeModelToVertexColors(root: THREE.Object3D): THREE.BufferGeometry {
+  root.updateMatrixWorld(true);
+  const parts: THREE.BufferGeometry[] = [];
+  root.traverse(obj => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const color = (material as THREE.MeshStandardMaterial)?.color ?? new THREE.Color(0xffffff);
+    const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    parts.push(paint(geo, color));
+  });
+  return mergeParts(parts);
+}
+
+/** Clone a named model part and recenter its geometry around the origin. */
+export function centerModel(node: THREE.Object3D): THREE.Group {
+  node.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(node);
+  const center = new THREE.Vector3();
+  bounds.getCenter(center);
+  const group = new THREE.Group();
+  node.traverse(obj => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    geo.translate(-center.x, -center.y, -center.z);
+    group.add(new THREE.Mesh(geo, mesh.material as THREE.Material));
+  });
+  return group;
 }
 
 export function makeSignTexture(text: string, accent = '#5ff0ff'): THREE.Texture {

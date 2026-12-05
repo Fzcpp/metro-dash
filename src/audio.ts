@@ -53,6 +53,22 @@ export class Sfx {
     window.setTimeout(() => this.tone(1320, 0.06, 'triangle', 0.025, 1480), 45);
   }
 
+  nearMiss(): void {
+    this.tone(520, 0.1, 'sine', 0.03, 1180);
+  }
+
+  powerup(): void {
+    this.tone(440, 0.1, 'triangle', 0.04, 660);
+    window.setTimeout(() => this.tone(660, 0.1, 'triangle', 0.035, 880), 70);
+    window.setTimeout(() => this.tone(990, 0.14, 'triangle', 0.03, 1320), 140);
+  }
+
+  shieldBreak(): void {
+    this.tone(220, 0.18, 'square', 0.045, 880);
+    this.tone(110, 0.25, 'sine', 0.035, 660);
+    this.noise(0.12, 0.035, 1800);
+  }
+
   crash(): void {
     this.tone(90, 0.35, 'sawtooth', 0.075, 38);
     this.noise(0.28, 0.09, 900);

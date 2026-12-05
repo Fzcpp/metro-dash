@@ -19,6 +19,7 @@ const models = [
   ['metro_overhead.forma', 'metro_overhead.glb'],
   ['metro_train.forma', 'metro_train.glb'],
   ['metro_coin.forma', 'metro_coin.glb'],
+  ['metro_powerups.forma', 'metro_powerups.glb'],
 ];
 
 mkdirSync(OUT, { recursive: true });

@@ -7,7 +7,7 @@
 <title>地铁疾跑 3D · NIGHT LINE</title>
 <meta name="description" content="地铁疾跑 3D：三车道无尽跑酷。变道、跳跃、滑铲，躲开列车和路障，收集金币。">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body class="state-ready">
 <canvas id="stage" aria-label="地铁疾跑 3D 游戏画面"></canvas>
@@ -33,6 +33,12 @@
     <button class="icon-btn" id="sound-btn" type="button" title="音效开关" aria-label="音效开关">♪</button>
     <button class="icon-btn pause-btn" id="pause-btn" type="button" title="暂停" aria-label="暂停">Ⅱ</button>
   </div>
+</div>
+
+<div class="powerups" id="powerups" aria-live="polite">
+  <span class="powerup pu-shield" id="pu-shield" hidden>护盾</span>
+  <span class="powerup pu-magnet" id="pu-magnet" hidden>磁铁 <b id="pu-magnet-time"></b></span>
+  <span class="powerup pu-x2" id="pu-x2" hidden>双倍 <b id="pu-x2-time"></b></span>
 </div>
 
 <div class="overlay" id="start-overlay">
@@ -69,6 +75,7 @@
   <section class="panel">
     <p class="eyebrow"><span></span> RUN OVER</p>
     <h2>本次结束</h2>
+    <p class="new-record" id="new-record" hidden>新纪录！</p>
     <div class="result">
       <div><span>得分</span><b id="final-score">0</b></div>
       <div><span>金币</span><b id="final-coins">0</b></div>
@@ -92,6 +99,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script type="module" src="game.js?v=1"></script>
+<script type="module" src="game.js?v=2"></script>
 </body>
 </html>

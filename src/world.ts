@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { CHUNK_LEN, LANE_X, MAX_SPEED, PLAYER_DEPTH, PLAYER_WIDTH, START_SPEED, TRACK_WIDTH } from './config';
-import { box, getBlobTexture, makeSignTexture, mergeParts } from './visuals';
+import { CHUNK_LEN, LANE_X, MAX_SPEED, PLAYER_DEPTH, PLAYER_HEIGHT, PLAYER_WIDTH, START_SPEED, TRACK_WIDTH } from './config';
+import { box, getBlobTexture, makeSignTexture, mergeModelToVertexColors, mergeParts } from './visuals';
 
 type ObstacleKind = 'barrier' | 'overhead' | 'train';
+export type PowerUpKind = 'shield' | 'magnet' | 'x2';
+const MAX_COINS = 96;
 
 interface Chunk {
   group: THREE.Group;
@@ -19,12 +21,23 @@ interface Obstacle {
   depth: number;
   bottom: number;
   top: number;
+  nearMissed: boolean;
 }
 
 interface Coin {
+  lane: number;
+  x: number;
+  z: number;
+  baseY: number;
+  spin: number;
+}
+
+interface PowerUpItem {
+  kind: PowerUpKind;
   mesh: THREE.Object3D;
   z: number;
   baseY: number;
+  spin: number;
 }
 
 export interface WorldModels {
@@ -32,24 +45,35 @@ export interface WorldModels {
   overhead: THREE.Object3D;
   train: THREE.Object3D;
   coin: THREE.Object3D;
+  powerups: Record<PowerUpKind, THREE.Object3D>;
 }
 
 export interface WorldUpdate {
   hit: Obstacle | null;
   picked: number;
+  nearMiss: number;
+  powerup: PowerUpKind | null;
 }
 
 export class World {
   distance = 0;
   speed = START_SPEED;
   coins = 0;
+  nearMisses = 0;
+  magnet = false;
+  scoreMultiplier = 1;
+  private doubleBonus = 0;
 
   private scene: THREE.Scene;
   private models: WorldModels;
   private chunks: Chunk[] = [];
   private obstacles: Obstacle[] = [];
   private coinItems: Coin[] = [];
+  private powerupItems: PowerUpItem[] = [];
   private chunkSerial = 0;
+  private coinMesh: THREE.InstancedMesh;
+  private coinDummy = new THREE.Object3D();
+  private coinSpin = 0;
 
   private matTrack = new THREE.MeshStandardMaterial({ color: 0x24283a, roughness: 0.95, metalness: 0.03, flatShading: true });
   private matSleeper = new THREE.MeshStandardMaterial({ color: 0x5b4438, roughness: 0.9, metalness: 0.02, flatShading: true });
@@ -73,19 +97,42 @@ export class World {
   constructor(scene: THREE.Scene, models: WorldModels) {
     this.scene = scene;
     this.models = models;
+    const coinGeo = mergeModelToVertexColors(models.coin);
+    this.coinMesh = new THREE.InstancedMesh(
+      coinGeo,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        metalness: 0.72,
+        roughness: 0.22,
+        emissive: 0x3a2200,
+        emissiveIntensity: 0.4,
+        flatShading: true,
+      }),
+      MAX_COINS,
+    );
+    this.coinMesh.count = 0;
+    this.coinMesh.frustumCulled = false;
+    scene.add(this.coinMesh);
     this.reset();
   }
 
   reset(): void {
     for (const chunk of this.chunks) this.disposeChunk(chunk);
     for (const obstacle of this.obstacles) this.disposeObstacle(obstacle);
-    for (const coin of this.coinItems) this.scene.remove(coin.mesh);
+    for (const item of this.powerupItems) this.scene.remove(item.mesh);
     this.chunks = [];
     this.obstacles = [];
     this.coinItems = [];
+    this.powerupItems = [];
+    this.coinMesh.count = 0;
+    this.coinMesh.instanceMatrix.needsUpdate = true;
     this.distance = 0;
     this.speed = START_SPEED;
     this.coins = 0;
+    this.nearMisses = 0;
+    this.doubleBonus = 0;
+    this.scoreMultiplier = 1;
+    this.magnet = false;
     this.chunkSerial = 0;
 
     const firstCenter = 6;
@@ -95,8 +142,9 @@ export class World {
   }
 
   update(dt: number, runnerX: number, runnerY: number, runnerHeight: number, frozen = false): WorldUpdate {
+    const distanceDelta = frozen ? 0 : this.speed * dt;
     if (!frozen) {
-      this.distance += this.speed * dt;
+      this.distance += distanceDelta;
       this.speed = Math.min(MAX_SPEED, START_SPEED + this.distance * 0.014);
     }
     const move = frozen ? 0 : this.speed * dt;
@@ -116,6 +164,7 @@ export class World {
     }
 
     let hit: Obstacle | null = null;
+    let nearMiss = 0;
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obstacle = this.obstacles[i];
       obstacle.prevZ = obstacle.z;
@@ -123,6 +172,20 @@ export class World {
       obstacle.mesh.position.z = obstacle.z;
 
       if (!frozen && !hit && this.hits(obstacle, runnerX, runnerY, runnerHeight)) hit = obstacle;
+
+      if (!frozen && !hit && !obstacle.nearMissed && obstacle.prevZ <= 0.5 && obstacle.z > 0.5) {
+        const lateral = Math.abs(runnerX - LANE_X[obstacle.lane]);
+        const halfWidth = (obstacle.width + PLAYER_WIDTH) * 0.5;
+        const sideClose = lateral > halfWidth - 0.03 && lateral < halfWidth + 0.55;
+        const jumpClose = lateral < halfWidth && runnerY > 0.5 && runnerY < obstacle.top + 0.45;
+        const slideClose = lateral < halfWidth && runnerHeight < PLAYER_HEIGHT - 0.2
+          && runnerY + runnerHeight < obstacle.bottom + 0.4;
+        if (sideClose || jumpClose || slideClose) {
+          obstacle.nearMissed = true;
+          nearMiss++;
+        }
+      }
+
       if (obstacle.z > 18) {
         this.disposeObstacle(obstacle);
         this.obstacles.splice(i, 1);
@@ -130,31 +193,77 @@ export class World {
     }
 
     let picked = 0;
+    this.coinSpin += dt * 3.2;
     for (let i = this.coinItems.length - 1; i >= 0; i--) {
       const coin = this.coinItems[i];
       coin.z += move;
-      coin.mesh.position.z = coin.z;
-      coin.mesh.rotation.y += dt * 3.2;
-      coin.mesh.position.y = coin.baseY + Math.sin(this.distance * 0.8 + coin.z) * 0.06;
-
-      if (!frozen && Math.abs(coin.z) < 0.6 && Math.abs(coin.mesh.position.x - runnerX) < 0.62) {
-        this.scene.remove(coin.mesh);
+      if (this.magnet) {
+        coin.x += (runnerX - coin.x) * Math.min(1, dt * 10);
+      } else {
+        coin.x = LANE_X[coin.lane];
+      }
+      coin.spin += dt * 3.2;
+      const closeZ = Math.abs(coin.z) < (this.magnet ? 1.4 : 0.6);
+      const closeX = Math.abs(coin.x - runnerX) < (this.magnet ? 1.05 : 0.62);
+      if (!frozen && closeZ && closeX) {
         this.coinItems.splice(i, 1);
         this.coins++;
         picked++;
         continue;
       }
-      if (coin.z > 14) {
-        this.scene.remove(coin.mesh);
-        this.coinItems.splice(i, 1);
+      if (coin.z > 14) this.coinItems.splice(i, 1);
+    }
+
+    this.coinMesh.count = this.coinItems.length;
+    for (let i = 0; i < this.coinItems.length; i++) {
+      const coin = this.coinItems[i];
+      this.coinDummy.position.set(
+        coin.x,
+        coin.baseY + Math.sin(this.distance * 0.8 + coin.z) * 0.06,
+        coin.z,
+      );
+      this.coinDummy.rotation.set(0, coin.spin, Math.PI / 4);
+      this.coinDummy.updateMatrix();
+      this.coinMesh.setMatrixAt(i, this.coinDummy.matrix);
+    }
+    this.coinMesh.instanceMatrix.needsUpdate = true;
+
+    let powerup: PowerUpKind | null = null;
+    for (let i = this.powerupItems.length - 1; i >= 0; i--) {
+      const item = this.powerupItems[i];
+      item.z += move;
+      item.mesh.position.z = item.z;
+      item.mesh.position.y = item.baseY + Math.sin(this.distance * 0.9 + item.z) * 0.08;
+      item.mesh.rotation.y += dt * 2.5;
+      if (!frozen && Math.abs(item.z) < 0.8 && Math.abs(item.mesh.position.x - runnerX) < 0.85) {
+        this.scene.remove(item.mesh);
+        this.powerupItems.splice(i, 1);
+        powerup = item.kind;
+        continue;
+      }
+      if (item.z > 14) {
+        this.scene.remove(item.mesh);
+        this.powerupItems.splice(i, 1);
       }
     }
 
-    return { hit, picked };
+    this.nearMisses += nearMiss;
+    if (!frozen && this.scoreMultiplier > 1) {
+      this.doubleBonus += (distanceDelta * 8 + picked * 25 + nearMiss * 15) * (this.scoreMultiplier - 1);
+    }
+
+    return { hit, picked, nearMiss, powerup };
+  }
+
+  removeObstacle(obstacle: Obstacle): void {
+    const index = this.obstacles.indexOf(obstacle);
+    if (index < 0) return;
+    this.disposeObstacle(obstacle);
+    this.obstacles.splice(index, 1);
   }
 
   get score(): number {
-    return Math.floor(this.distance * 8 + this.coins * 25);
+    return Math.floor(this.distance * 8 + this.coins * 25 + this.nearMisses * 15 + this.doubleBonus);
   }
 
   private hits(obstacle: Obstacle, x: number, y: number, height: number): boolean {
@@ -286,6 +395,24 @@ export class World {
     for (let i = 0; i < count; i++) {
       this.createCoin(safe, eventZ - 2.8 + i * 1.35);
     }
+
+    if (this.distance > 90 && Math.random() < 0.17) {
+      const kinds: PowerUpKind[] = ['shield', 'magnet', 'x2'];
+      this.createPowerup(kinds[(Math.random() * kinds.length) | 0], safe, eventZ - 5.2);
+    }
+
+    // A late-game slalom: the safe lane changes once, with 9m to make the
+    // switch. The coins show the required route.
+    if (this.distance > 240 && Math.random() < 0.28) {
+      const routeB = (safe + 1 + ((Math.random() * 2) | 0)) % 3;
+      for (let lane = 0; lane < 3; lane++) {
+        if (lane === routeB) continue;
+        this.createObstacle(this.rollObstacle(), lane, eventZ + 9 + lane * 0.25);
+      }
+      for (let i = 0; i < 5; i++) {
+        this.createCoin(routeB, eventZ + 4.2 + i * 1.25);
+      }
+    }
   }
 
   private rollObstacle(): ObstacleKind {
@@ -302,8 +429,8 @@ export class World {
     group.add(model);
 
     const specs: Record<ObstacleKind, { width: number; depth: number; bottom: number; top: number; shadow: number }> = {
-      barrier: { width: 1.8, depth: 0.55, bottom: 0, top: 1.02, shadow: 1.1 },
-      overhead: { width: 1.95, depth: 0.55, bottom: 1.32, top: 2.18, shadow: 1.1 },
+      barrier: { width: 1.8, depth: 0.55, bottom: 0, top: 0.98, shadow: 1.1 },
+      overhead: { width: 1.95, depth: 0.55, bottom: 1.52, top: 2.14, shadow: 1.1 },
       train: { width: 1.86, depth: 4.8, bottom: 0, top: 2.14, shadow: 5.3 },
     };
     const spec = specs[kind];
@@ -314,21 +441,33 @@ export class World {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.012;
     shadow.renderOrder = 1;
+    shadow.userData.lowpolyShadow = true;
     group.add(shadow);
 
     this.scene.add(group);
     this.obstacles.push({
       kind, mesh: group, lane, z, prevZ: z,
       width: spec.width, depth: spec.depth, bottom: spec.bottom, top: spec.top,
+      nearMissed: false,
     });
   }
 
   private createCoin(lane: number, z: number): void {
-    const mesh = this.models.coin.clone(true);
-    mesh.position.set(LANE_X[lane], 1.02, z);
-    mesh.rotation.z = Math.PI / 4;
+    if (this.coinItems.length >= MAX_COINS) return;
+    this.coinItems.push({
+      lane,
+      x: LANE_X[lane],
+      z,
+      baseY: 1.02,
+      spin: Math.random() * Math.PI * 2,
+    });
+  }
+
+  private createPowerup(kind: PowerUpKind, lane: number, z: number): void {
+    const mesh = this.models.powerups[kind].clone(true);
+    mesh.position.set(LANE_X[lane], 1.1, z);
     this.scene.add(mesh);
-    this.coinItems.push({ mesh, z, baseY: 1.02 });
+    this.powerupItems.push({ kind, mesh, z, baseY: 1.1, spin: 0 });
   }
 
   private disposeChunk(chunk: Chunk): void {
@@ -341,7 +480,12 @@ export class World {
 
   private disposeObstacle(obstacle: Obstacle): void {
     // The obstacle model is cloned from a shared GLB template; its geometry and
-    // materials are reused by the next clone, so only detach it here.
+    // materials are reused by the next clone. Only the per-instance shadow
+    // plane is owned by this clone.
     this.scene.remove(obstacle.mesh);
+    obstacle.mesh.traverse(obj => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && mesh.userData.lowpolyShadow) mesh.geometry.dispose();
+    });
   }
 }

@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BEST_KEY } from './config';
 import { Sfx } from './audio';
 import { Runner } from './runner';
-import { World } from './world';
-import { createSky, createSkyline } from './visuals';
+import { World, type PowerUpKind } from './world';
+import { centerModel, createSky, createSkyline, mergeModelByMaterial } from './visuals';
 
 type GameState = 'ready' | 'running' | 'paused' | 'crash' | 'over';
 
@@ -26,6 +26,12 @@ const finalBestEl = $('final-best');
 const soundBtn = $('sound-btn') as HTMLButtonElement;
 const pauseBtn = $('pause-btn') as HTMLButtonElement;
 const toastEl = $('toast');
+const puShield = $('pu-shield');
+const puMagnet = $('pu-magnet');
+const puX2 = $('pu-x2');
+const puMagnetTime = $('pu-magnet-time');
+const puX2Time = $('pu-x2-time');
+const newRecordEl = $('new-record');
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -61,18 +67,30 @@ let runner: Runner;
 
 const MODEL_ROOT = 'assets/models/generated/';
 try {
-  const [runnerGltf, barrierGltf, overheadGltf, trainGltf, coinGltf] = await Promise.all([
+  const [runnerGltf, barrierGltf, overheadGltf, trainGltf, coinGltf, powerGltf] = await Promise.all([
     loader.loadAsync(`${MODEL_ROOT}metro_runner.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_barrier.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_overhead.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_train.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_coin.glb`),
+    loader.loadAsync(`${MODEL_ROOT}metro_powerups.glb`),
   ]);
+  const powerRoot = powerGltf.scene;
+  const powerNode = (name: PowerUpKind) => {
+    const node = powerRoot.getObjectByName(name);
+    if (!node) throw new Error(`metro_powerups.glb missing "${name}"`);
+    return centerModel(node);
+  };
   world = new World(scene, {
-    barrier: barrierGltf.scene,
-    overhead: overheadGltf.scene,
-    train: trainGltf.scene,
+    barrier: mergeModelByMaterial(barrierGltf.scene),
+    overhead: mergeModelByMaterial(overheadGltf.scene),
+    train: mergeModelByMaterial(trainGltf.scene),
     coin: coinGltf.scene,
+    powerups: {
+      shield: powerNode('shield'),
+      magnet: powerNode('magnet'),
+      x2: powerNode('x2'),
+    },
   });
   runner = new Runner(scene, runnerGltf.scene);
   startBtn.disabled = false;
@@ -143,6 +161,7 @@ function setState(next: GameState): void {
   overOverlay.hidden = next !== 'over';
   if (next === 'ready') {
     startBestEl.textContent = format(best);
+    newRecordEl.hidden = true;
   }
   if (next === 'over') {
     finalScoreEl.textContent = format(world.score);
@@ -177,10 +196,53 @@ function updateSoundButton(): void {
   soundBtn.title = sfx.enabled ? '关闭音效' : '开启音效';
 }
 
+const power = { shield: false, magnet: 0, x2: 0 };
+
+function resetPower(): void {
+  power.shield = false;
+  power.magnet = 0;
+  power.x2 = 0;
+  world.magnet = false;
+  world.scoreMultiplier = 1;
+  runner.setShield(false);
+  updatePowerHud();
+}
+
+function activatePower(kind: PowerUpKind): void {
+  if (kind === 'shield') {
+    power.shield = true;
+    runner.setShield(true);
+    toast('护盾已装备 · 抵挡一次撞击');
+  } else if (kind === 'magnet') {
+    power.magnet = 8;
+    toast('磁铁 · 自动吸取金币');
+  } else {
+    power.x2 = 12;
+    toast('双倍得分 · 12 秒');
+  }
+  sfx.powerup();
+  updatePowerHud();
+}
+
+function updatePowerHud(): void {
+  puShield.hidden = !power.shield;
+  puMagnet.hidden = power.magnet <= 0;
+  puX2.hidden = power.x2 <= 0;
+  if (power.magnet > 0) puMagnetTime.textContent = `${Math.ceil(power.magnet)}s`;
+  if (power.x2 > 0) puX2Time.textContent = `${Math.ceil(power.x2)}s`;
+}
+
+function flashNearMiss(): void {
+  document.body.classList.add('near-miss');
+  window.setTimeout(() => document.body.classList.remove('near-miss'), 220);
+}
+
 function startRun(): void {
   sfx.ensure();
   world.reset();
   runner.reset();
+  resetPower();
+  newRecordEl.hidden = true;
   lastHudScore = -1;
   lastHudDistance = -1;
   lastHudCoins = -1;
@@ -213,10 +275,12 @@ function crash(): void {
 
 function endRun(): void {
   if (state === 'over') return;
-  if (world.score > best) {
+  const isRecord = world.score > best;
+  if (isRecord) {
     best = world.score;
     saveBest(best);
   }
+  newRecordEl.hidden = !isRecord;
   updateHud(true);
   setState('over');
 }
@@ -383,12 +447,46 @@ function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
 
   if (state === 'running' || state === 'crash') {
+    world.magnet = power.magnet > 0;
+    world.scoreMultiplier = power.x2 > 0 ? 2 : 1;
     const result = world.update(dt, runner.x, runner.y, runner.height, state === 'crash');
     runner.update(dt, world.speed, state);
-    if (result.picked > 0) {
-      sfx.coin();
+
+    if (result.picked > 0) sfx.coin();
+    if (result.nearMiss > 0) {
+      sfx.nearMiss();
+      flashNearMiss();
+      toast(`擦身而过 +${result.nearMiss * 15}`);
     }
-    if (result.hit && state === 'running') crash();
+    if (result.powerup) activatePower(result.powerup);
+
+    if (result.hit && state === 'running') {
+      if (power.shield) {
+        power.shield = false;
+        runner.setShield(false);
+        world.removeObstacle(result.hit);
+        sfx.shieldBreak();
+        shake = 0.65;
+        toast('护盾抵挡了撞击');
+      } else {
+        crash();
+      }
+    }
+
+    if (state === 'running') {
+      if (power.magnet > 0) {
+        power.magnet = Math.max(0, power.magnet - dt);
+        if (power.magnet === 0) toast('磁铁结束');
+      }
+      if (power.x2 > 0) {
+        power.x2 = Math.max(0, power.x2 - dt);
+        if (power.x2 === 0) toast('双倍得分结束');
+      }
+      world.magnet = power.magnet > 0;
+      world.scoreMultiplier = power.x2 > 0 ? 2 : 1;
+      updatePowerHud();
+    }
+
     if (state === 'crash') {
       crashTimer += dt;
       if (crashTimer > 0.95) endRun();

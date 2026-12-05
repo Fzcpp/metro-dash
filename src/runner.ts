@@ -23,6 +23,8 @@ export class Runner {
   private targetX = 0;
   private phase = 0;
   private crashTime = 0;
+  private jumpBuffer = 0;
+  private slideBuffer = 0;
   private state: RunnerState = 'ready';
 
   private body = new THREE.Group();
@@ -32,6 +34,7 @@ export class Runner {
   private armR = new THREE.Group();
   private torso = new THREE.Group();
   private head = new THREE.Group();
+  private shieldBubble: THREE.Mesh;
 
   constructor(scene: THREE.Scene, template: THREE.Object3D) {
     this.build(template);
@@ -94,6 +97,26 @@ export class Runner {
     for (const name of ['arm_r', 'hand_r']) attach(name, 'armR');
     for (const name of ['leg_l', 'shoe_l', 'sole_l']) attach(name, 'legL');
     for (const name of ['leg_r', 'shoe_r', 'sole_r']) attach(name, 'legR');
+
+    this.shieldBubble = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(1.08, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x5ff0ff,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    this.shieldBubble.position.y = 1.0;
+    this.shieldBubble.visible = false;
+    this.shieldBubble.renderOrder = 2;
+    this.root.add(this.shieldBubble);
+  }
+
+  setShield(active: boolean): void {
+    this.shieldBubble.visible = active;
   }
 
   reset(): void {
@@ -105,7 +128,10 @@ export class Runner {
     this.slide = 0;
     this.phase = 0;
     this.crashTime = 0;
+    this.jumpBuffer = 0;
+    this.slideBuffer = 0;
     this.state = 'ready';
+    this.shieldBubble.visible = false;
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, Math.PI, 0);
     this.body.position.set(0, 0, 0);
@@ -128,13 +154,27 @@ export class Runner {
   }
 
   jump(): boolean {
-    if (this.state !== 'running' || this.y > 0.01 || this.slide > 0) return false;
+    if (this.state !== 'running') return false;
+    if (this.y > 0.01) {
+      // Buffer the press; it fires on the first grounded frame.
+      this.jumpBuffer = 0.16;
+      return false;
+    }
+    // Jumping cancels a slide immediately; this is the responsive choice.
+    this.slide = 0;
+    this.jumpBuffer = 0;
+    this.slideBuffer = 0;
     this.vy = JUMP_VELOCITY;
     return true;
   }
 
   startSlide(): boolean {
-    if (this.state !== 'running' || this.y > 0.01 || this.slide > 0) return false;
+    if (this.state !== 'running') return false;
+    if (this.y > 0.01) {
+      this.slideBuffer = 0.16;
+      return false;
+    }
+    this.slideBuffer = 0;
     this.slide = 0.58;
     return true;
   }
@@ -150,6 +190,17 @@ export class Runner {
   update(dt: number, speed: number, state: RunnerState): void {
     this.state = state;
     if (state === 'running') {
+      this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+      this.slideBuffer = Math.max(0, this.slideBuffer - dt);
+      if (this.y <= 0.01 && this.slide <= 0) {
+        if (this.jumpBuffer > 0) {
+          this.jumpBuffer = 0;
+          this.vy = JUMP_VELOCITY;
+        } else if (this.slideBuffer > 0) {
+          this.slideBuffer = 0;
+          this.slide = 0.58;
+        }
+      }
       if (this.y > 0 || this.vy > 0) {
         this.vy -= GRAVITY * dt;
         this.y += this.vy * dt;
@@ -216,5 +267,12 @@ export class Runner {
     const lift = Math.min(1, this.y / 2.4);
     this.shadow.scale.setScalar(1 - lift * 0.32);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 - lift * 0.24;
+
+    if (this.shieldBubble.visible) {
+      this.shieldBubble.rotation.y += dt * 1.4;
+      this.shieldBubble.rotation.x += dt * 0.5;
+      const pulse = 1 + Math.sin(this.phase * 1.7) * 0.035;
+      this.shieldBubble.scale.setScalar(pulse);
+    }
   }
 }
