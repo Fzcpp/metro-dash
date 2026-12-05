@@ -5,7 +5,7 @@ import { box, getBlobTexture, makeSignTexture, mergeModelToVertexColors, mergePa
 type ObstacleKind = 'barrier' | 'overhead' | 'train';
 export type PowerUpKind = 'shield' | 'magnet' | 'x2';
 const MAX_COINS = 96;
-const RAMP_LEN = 3.2;
+const RAMP_LEN = 3.8;
 
 interface Chunk {
   group: THREE.Group;
@@ -535,7 +535,7 @@ export class World {
     const specs: Record<ObstacleKind, { width: number; depth: number; bottom: number; top: number; shadow: number }> = {
       barrier: { width: 1.8, depth: 0.55, bottom: 0, top: 0.98, shadow: 1.1 },
       overhead: { width: 1.95, depth: 0.55, bottom: 1.52, top: 2.14, shadow: 1.1 },
-      train: { width: 1.86, depth: 4.8, bottom: 0, top: 2.14, shadow: 5.3 },
+      train: { width: 1.86, depth: 4.8, bottom: 0, top: 2.50, shadow: 5.3 },
     };
     const spec = specs[kind];
 
@@ -554,9 +554,9 @@ export class World {
     const hasRamp = kind === 'train' && Math.random() < 0.48;
     if (hasRamp) {
       const ramp = this.models.ramp.clone(true);
-      // The slope sits *ahead* of the car: its low end at +3.2m, its high end
-      // flush with the roof at the train's front edge.
-      ramp.position.z = depth * 0.5 + 0.8;
+      // The slope sits *ahead* of the car: its high end is flush with the roof
+      // at the train's front edge, its low end 3.8m further toward the player.
+      ramp.position.z = depth * 0.5 + 1.4;
       group.add(ramp);
     }
 
@@ -583,12 +583,12 @@ export class World {
       if (hasRamp) {
         const near = z + depth * 0.5;
         for (let i = 0; i < 4; i++) {
-          this.createCoin(lane, near + 2.8 - i * 0.8, 0.95 + i * 0.42);
+          this.createCoin(lane, near + 3.3 - i * 0.9, 1.30 + i * 0.60);
         }
       }
       const count = Math.floor(depth / 1.35);
       for (let i = 0; i < count; i++) {
-        this.createCoin(lane, z - depth * 0.5 + 0.9 + i * 1.35, 2.78);
+        this.createCoin(lane, z - depth * 0.5 + 0.9 + i * 1.35, spec.top + 0.64);
       }
     }
   }

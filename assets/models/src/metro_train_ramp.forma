@@ -1,9 +1,9 @@
-# Boarding ramp placed at the near end of a train car. Original low-poly part.
+# Boarding ramp placed ahead of the train's near end. Original low-poly part.
 # Forma is Z-up: y runs along the car, z is height. The ramp rises from the
-# front edge (y=-2.4, ground) to the roof level (y=0.8, z=2.12).
-deck = sheet([[[-0.82,-2.40,0.06],[0.82,-2.40,0.06]],[[-0.82,0.80,2.12],[0.82,0.80,2.12]]], t=0.10) | mat("ramp_deck", color=(0.92,0.30,0.16), roughness=0.58, metallic=0.12)
-rail_l = tube([[-0.84,-2.40,0.14],[-0.84,0.80,2.20]], r=0.055) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
-rail_r = tube([[0.84,-2.40,0.14],[0.84,0.80,2.20]], r=0.055) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
-rung_1 = box(1.66,0.10,0.06) | move(0,-1.55,0.68) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
-rung_2 = box(1.66,0.10,0.06) | move(0,-0.65,1.39) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
-rung_3 = box(1.66,0.10,0.06) | move(0,0.25,2.10) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
+# low end at y=-2.4 to roof level at y=+1.4 (3.8 m run, 2.50 m rise).
+deck = sheet([[[-0.82,-2.40,0.06],[0.82,-2.40,0.06]],[[-0.82,1.40,2.50],[0.82,1.40,2.50]]], t=0.10) | mat("ramp_deck", color=(0.92,0.30,0.16), roughness=0.58, metallic=0.12)
+rail_l = tube([[-0.84,-2.40,0.14],[-0.84,1.40,2.58]], r=0.055) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
+rail_r = tube([[0.84,-2.40,0.14],[0.84,1.40,2.58]], r=0.055) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
+rung_1 = box(1.66,0.10,0.06) | move(0,-1.45,0.70) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
+rung_2 = box(1.66,0.10,0.06) | move(0,-0.50,1.28) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))
+rung_3 = box(1.66,0.10,0.06) | move(0,0.45,1.89) | mat("ramp_glow", color=(1.00,0.72,0.28), roughness=0.28, emissive=(0.60,0.26,0.03))

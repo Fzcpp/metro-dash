@@ -47,6 +47,7 @@ npm run stage
 - forma 使用 Z-up；导出 GLB 时自动转 Y-up。Three 里的 `x` 对应 forma `x`，`y` 对应 forma `z`，`z` 对应 forma `-y`。
 - 角色的部件名必须和 `src/runner.ts` 的 `attach` 列表一致（torso/head/arm_l/…）。
 - 改了模型后先 `npm run models`，再 `npm run build && npm run stage`，并在浏览器里看角色/障碍实际比例。
+- 尺寸基准：角色碰撞高度 `1.68`、列车车顶 `2.50`、坡道长 `3.8`（`world.ts` 的 `train.top` / `RAMP_LEN`）。改列车/角色比例时同步车顶金币高度、坡道几何、墙跑高度和相机取景。
 
 ## 验证
 

@@ -294,8 +294,11 @@ export class Runner {
           // the runner instead of hiding it behind the near car.
           const edge = obstacle.width * 0.5 + 0.32;
           const wallX = LANE_X[obstacle.lane] + this.wall.side * edge;
+          // Keep the generic lane easing from pulling the runner back inside
+          // the train body while the wall run is active.
+          this.targetX = wallX;
           this.x += (wallX - this.x) * (1 - Math.exp(-dt * 18));
-          this.y = 1.02 + Math.sin(this.phase * 1.4) * 0.035;
+          this.y = 1.12 + Math.sin(this.phase * 1.4) * 0.035;
           this.vy = 0;
         }
       } else if (
