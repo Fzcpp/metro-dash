@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GRAVITY, JUMP_VELOCITY, LANE_X, PLAYER_HEIGHT, SLIDE_HEIGHT } from './config';
 import { makeShadow } from './visuals';
+import type { Obstacle, Surface, WallCandidate } from './world';
 
 type RunnerState = 'ready' | 'running' | 'paused' | 'crash' | 'over';
 
@@ -20,10 +21,18 @@ export class Runner {
   y = 0;
   vy = 0;
   slide = 0;
+  surfaceY = 0;
+  wall: { obstacle: Obstacle; side: -1 | 1 } | null = null;
+  vaultObstacle: Obstacle | null = null;
+  wallStarted = false;
+  wallEnded = false;
   private targetX = 0;
   private phase = 0;
   private crashTime = 0;
   private jumpBuffer = 0;
+  private wallTime = 0;
+  private wallCooldown = 0;
+  private lateralIntent = 0;
   private state: RunnerState = 'ready';
 
   private body = new THREE.Group();
@@ -34,6 +43,8 @@ export class Runner {
   private torso = new THREE.Group();
   private head = new THREE.Group();
   private shieldBubble: THREE.Mesh;
+  private bodyMeshes: THREE.Mesh[] = [];
+  private overlayActive = false;
 
   constructor(scene: THREE.Scene, template: THREE.Object3D) {
     this.build(template);
@@ -85,6 +96,7 @@ export class Runner {
       const mesh = new THREE.Mesh(geo, source.material as THREE.Material | THREE.Material[]);
       mesh.castShadow = false;
       mesh.receiveShadow = true;
+      this.bodyMeshes.push(mesh);
       const pivot = pivots[parent];
       mesh.position.set(center.x - pivot[0], center.y - pivot[1], center.z - pivot[2]);
       groups[parent].add(mesh);
@@ -125,6 +137,14 @@ export class Runner {
     this.lane = 1;
     this.targetX = LANE_X[1];
     this.slide = 0;
+    this.surfaceY = 0;
+    this.wall = null;
+    this.vaultObstacle = null;
+    this.wallStarted = false;
+    this.wallEnded = false;
+    this.wallTime = 0;
+    this.wallCooldown = 0;
+    this.lateralIntent = 0;
     this.phase = 0;
     this.crashTime = 0;
     this.jumpBuffer = 0;
@@ -136,24 +156,57 @@ export class Runner {
     this.body.rotation.set(0, 0, 0);
     this.body.scale.set(1, 1, 1);
     this.shadow.position.set(0, 0.014, 0);
+    this.shadow.visible = true;
     this.shadow.scale.setScalar(1);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.5;
   }
 
   get height(): number { return this.slide > 0 ? SLIDE_HEIGHT : PLAYER_HEIGHT; }
   get alive(): boolean { return this.state !== 'crash' && this.state !== 'over'; }
+  get wallObstacle(): Obstacle | null { return this.wall?.obstacle ?? null; }
+  /** Obstacles the runner is currently climbing through, so no side collision. */
+  get ignoredObstacle(): Obstacle | null { return this.wall?.obstacle ?? this.vaultObstacle; }
 
   move(dir: -1 | 1): boolean {
+    if (this.wall) {
+      // Stepping away from the train drops off the side; stepping into it is
+      // already blocked by the wall itself.
+      if (dir === this.wall.side) {
+        this.wall = null;
+        this.surfaceY = 0;
+        this.vy = 0;
+        this.wallCooldown = 0.35;
+        this.wallEnded = true;
+        this.targetX = LANE_X[this.lane];
+      }
+      return true;
+    }
     const next = Math.max(0, Math.min(2, this.lane + dir));
     if (next === this.lane) return false;
     this.lane = next;
     this.targetX = LANE_X[next];
+    // A lane change while airborne is what lets the runner grab a train side.
+    this.lateralIntent = 0.34;
     return true;
   }
 
-  jump(): boolean {
+  jump(climb: Obstacle | null = null): 'jump' | 'climb' | 'wall' | false {
     if (this.state !== 'running') return false;
-    if (this.y > 0.01) {
+    if (this.wall) {
+      // Wall jump: pop up onto the roof of the train we are holding onto.
+      const obstacle = this.wall.obstacle;
+      this.wall = null;
+      this.wallCooldown = 0.3;
+      this.y = obstacle.top + 0.02;
+      this.surfaceY = obstacle.top;
+      this.vy = 0;
+      this.slide = 0;
+      this.jumpBuffer = 0;
+      this.lateralIntent = 0;
+      this.targetX = LANE_X[obstacle.lane];
+      return 'wall';
+    }
+    if (this.y > this.surfaceY + 0.01) {
       // Buffer the press; it fires on the first grounded frame.
       this.jumpBuffer = 0.16;
       return false;
@@ -161,47 +214,117 @@ export class Runner {
     // Jumping cancels a slide immediately; this is the responsive choice.
     this.slide = 0;
     this.jumpBuffer = 0;
-    this.vy = JUMP_VELOCITY;
-    return true;
+    // A vault has enough lift to clear the train roof (2.14m). Ignore the
+    // train's side until the runner is above its roof.
+    this.vaultObstacle = climb;
+    this.vy = climb ? 11.4 : JUMP_VELOCITY;
+    return climb ? 'climb' : 'jump';
   }
 
   startSlide(): boolean {
     if (this.state !== 'running') return false;
+    if (this.wall) {
+      this.wall = null;
+      this.surfaceY = 0;
+      this.vy = 0;
+      this.wallCooldown = 0.3;
+      this.wallEnded = true;
+      this.targetX = LANE_X[this.lane];
+    }
     // Down always works immediately, including in mid-air: the runner tucks
     // into the slide pose and is slammed into the ground instead of waiting
     // for the jump arc to finish.
     this.slide = Math.max(this.slide, 0.58);
-    if (this.y > 0.01) this.vy = Math.min(this.vy, -14);
+    if (this.y > this.surfaceY + 0.01) this.vy = Math.min(this.vy, -14);
     return true;
   }
 
   crash(): void {
     this.state = 'crash';
+    this.wall = null;
+    this.vaultObstacle = null;
     this.crashTime = 0;
     this.vy = 0;
     this.y = 0;
+    this.surfaceY = 0;
     this.slide = 0;
+    this.body.rotation.z = 0;
   }
 
-  update(dt: number, speed: number, state: RunnerState): void {
+  update(
+    dt: number,
+    speed: number,
+    state: RunnerState,
+    surface: Surface = { y: 0, obstacle: null },
+    wallCandidate: WallCandidate | null = null,
+  ): void {
     this.state = state;
+    this.wallStarted = false;
+    this.wallEnded = false;
+    const groundY = this.wall ? 0 : surface.y;
+    this.surfaceY = groundY;
+
     if (state === 'running') {
       this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
-      if (this.y <= 0.01 && this.slide <= 0 && this.jumpBuffer > 0) {
-        this.jumpBuffer = 0;
-        this.vy = JUMP_VELOCITY;
-      }
-      if (this.y > 0 || this.vy > 0) {
+      this.lateralIntent = Math.max(0, this.lateralIntent - dt);
+      this.wallCooldown = Math.max(0, this.wallCooldown - dt);
+      if (this.vaultObstacle && (
+        this.y >= this.vaultObstacle.top - 0.01
+        || Math.abs(this.vaultObstacle.z) > this.vaultObstacle.depth * 0.5 + 0.7
+      )) this.vaultObstacle = null;
+
+      if (this.wall) {
+        const obstacle = this.wall.obstacle;
+        this.wallTime += dt;
+        const stillThere = Math.abs(obstacle.z) < obstacle.depth * 0.5 - 0.15;
+        if (!stillThere || this.wallTime > 2.4) {
+          // End of the car: vault up onto the roof rather than falling through
+          // the side of the next one.
+          this.wall = null;
+          this.wallCooldown = 0.3;
+          this.y = obstacle.top;
+          this.surfaceY = obstacle.top;
+          this.vy = 0;
+          this.targetX = LANE_X[obstacle.lane];
+          this.wallEnded = true;
+        } else {
+          // Sit clear of the train silhouette so the camera can actually see
+          // the runner instead of hiding it behind the near car.
+          const edge = obstacle.width * 0.5 + 0.32;
+          const wallX = LANE_X[obstacle.lane] + this.wall.side * edge;
+          this.x += (wallX - this.x) * (1 - Math.exp(-dt * 18));
+          this.y = 1.02 + Math.sin(this.phase * 1.4) * 0.035;
+          this.vy = 0;
+        }
+      } else if (
+        wallCandidate && this.lateralIntent > 0 && this.wallCooldown <= 0
+        && this.y > 0.45 && this.y < 1.95
+      ) {
+        this.wall = { obstacle: wallCandidate.obstacle, side: wallCandidate.side };
+        this.wallTime = 0;
+        this.vy = 0;
+        this.y = Math.max(0.75, Math.min(1.2, this.y));
+        this.wallStarted = true;
+      } else if (this.y <= groundY + 0.01 && this.vy <= 0) {
+        this.y = groundY;
+        this.vy = 0;
+        if (this.jumpBuffer > 0) {
+          this.jumpBuffer = 0;
+          this.vy = JUMP_VELOCITY;
+        }
+      } else {
         this.vy -= GRAVITY * dt;
         this.y += this.vy * dt;
-        if (this.y <= 0) {
-          this.y = 0;
+        if (this.y <= groundY) {
+          this.y = groundY;
           this.vy = 0;
         }
       }
+
       if (this.slide > 0) this.slide = Math.max(0, this.slide - dt);
       this.phase += dt * (6.5 + speed * 0.55);
     } else if (state === 'crash') {
+      this.wall = null;
       this.crashTime += dt;
     } else {
       this.phase += dt * 2.2;
@@ -213,14 +336,31 @@ export class Runner {
 
     const lean = (this.targetX - this.x) * 0.22;
     const sliding = this.slide > 0;
+    const onWall = this.wall !== null;
+    if (onWall !== this.overlayActive) {
+      // The train would otherwise hide the runner behind its near end. While
+      // clinging to the side, draw the character over the car so the wall run
+      // stays readable from the chase camera.
+      this.overlayActive = onWall;
+      for (const mesh of this.bodyMeshes) {
+        mesh.renderOrder = onWall ? 6 : 0;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of materials) {
+          material.depthTest = !onWall;
+          material.needsUpdate = true;
+        }
+      }
+    }
     const run = state === 'running' && !sliding;
     const swing = run ? Math.sin(this.phase) * 0.82 : 0;
     const bob = run ? Math.abs(Math.sin(this.phase)) * 0.045 : Math.sin(this.phase) * 0.015;
 
-    this.body.position.y = bob;
+    this.body.position.y = onWall ? 0 : bob;
     this.body.scale.set(1, sliding ? 0.62 : 1, 1);
-    this.body.rotation.z = lean;
-    this.body.rotation.x = sliding ? -0.28 : state === 'crash' ? 0.35 : 0;
+    // The body is rolled so the feet point into the train while the runner
+    // keeps facing down the track.
+    this.body.rotation.z = onWall ? -this.wall!.side * Math.PI / 2 : lean;
+    this.body.rotation.x = onWall ? 0 : sliding ? -0.28 : state === 'crash' ? 0.35 : 0;
 
     if (state === 'crash') {
       const t = Math.min(1, this.crashTime * 2.2);
@@ -231,12 +371,17 @@ export class Runner {
       this.legR.rotation.x = 0.4;
       this.armL.rotation.x = -1.2;
       this.armR.rotation.x = 1.1;
+    } else if (onWall) {
+      this.legL.rotation.x = swing * 1.15;
+      this.legR.rotation.x = -swing * 1.15;
+      this.armL.rotation.x = -swing * 1.35 - 0.25;
+      this.armR.rotation.x = swing * 1.35 - 0.25;
     } else if (sliding) {
       this.legL.rotation.x = -0.7;
       this.legR.rotation.x = 0.4;
       this.armL.rotation.x = 0.65;
       this.armR.rotation.x = -0.4;
-    } else if (this.y > 0.05) {
+    } else if (this.y > this.surfaceY + 0.05) {
       this.legL.rotation.x = -0.55;
       this.legR.rotation.x = 0.45;
       this.armL.rotation.x = -1.2;
@@ -254,7 +399,9 @@ export class Runner {
     }
 
     this.shadow.position.x = this.x;
-    const lift = Math.min(1, this.y / 2.4);
+    this.shadow.position.y = this.surfaceY + 0.014;
+    this.shadow.visible = !onWall;
+    const lift = Math.min(1, (this.y - this.surfaceY) / 2.4);
     this.shadow.scale.setScalar(1 - lift * 0.32);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.5 - lift * 0.24;
 

@@ -11,7 +11,7 @@ interface Chunk {
   z: number;
 }
 
-interface Obstacle {
+export interface Obstacle {
   kind: ObstacleKind;
   mesh: THREE.Group;
   lane: number;
@@ -21,7 +21,18 @@ interface Obstacle {
   depth: number;
   bottom: number;
   top: number;
+  cars: number;
   nearMissed: boolean;
+}
+
+export interface Surface {
+  y: number;
+  obstacle: Obstacle | null;
+}
+
+export interface WallCandidate {
+  obstacle: Obstacle;
+  side: -1 | 1;
 }
 
 interface Coin {
@@ -49,7 +60,6 @@ export interface WorldModels {
 }
 
 export interface WorldUpdate {
-  hit: Obstacle | null;
   picked: number;
   nearMiss: number;
   powerup: PowerUpKind | null;
@@ -63,6 +73,7 @@ export class World {
   magnet = false;
   scoreMultiplier = 1;
   private doubleBonus = 0;
+  private bonusScore = 0;
 
   private scene: THREE.Scene;
   private models: WorldModels;
@@ -131,6 +142,7 @@ export class World {
     this.coins = 0;
     this.nearMisses = 0;
     this.doubleBonus = 0;
+    this.bonusScore = 0;
     this.scoreMultiplier = 1;
     this.magnet = false;
     this.chunkSerial = 0;
@@ -141,7 +153,14 @@ export class World {
     }
   }
 
-  update(dt: number, runnerX: number, runnerY: number, runnerHeight: number, frozen = false): WorldUpdate {
+  update(
+    dt: number,
+    runnerX: number,
+    runnerY: number,
+    runnerHeight: number,
+    frozen = false,
+    ignoredObstacle: Obstacle | null = null,
+  ): WorldUpdate {
     const distanceDelta = frozen ? 0 : this.speed * dt;
     if (!frozen) {
       this.distance += distanceDelta;
@@ -163,7 +182,6 @@ export class World {
       }
     }
 
-    let hit: Obstacle | null = null;
     let nearMiss = 0;
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const obstacle = this.obstacles[i];
@@ -171,9 +189,9 @@ export class World {
       obstacle.z += move;
       obstacle.mesh.position.z = obstacle.z;
 
-      if (!frozen && !hit && this.hits(obstacle, runnerX, runnerY, runnerHeight)) hit = obstacle;
-
-      if (!frozen && !hit && !obstacle.nearMissed && obstacle.prevZ <= 0.5 && obstacle.z > 0.5) {
+      if (!frozen && obstacle !== ignoredObstacle && !obstacle.nearMissed && obstacle.prevZ <= 0.5 && obstacle.z > 0.5) {
+        // A roof runner is already on top of the train, not brushing past it.
+        if (obstacle.kind === 'train' && runnerY >= obstacle.top - 0.02) continue;
         const lateral = Math.abs(runnerX - LANE_X[obstacle.lane]);
         const halfWidth = (obstacle.width + PLAYER_WIDTH) * 0.5;
         const sideClose = lateral > halfWidth - 0.03 && lateral < halfWidth + 0.55;
@@ -205,7 +223,8 @@ export class World {
       coin.spin += dt * 3.2;
       const closeZ = Math.abs(coin.z) < (this.magnet ? 1.4 : 0.6);
       const closeX = Math.abs(coin.x - runnerX) < (this.magnet ? 1.05 : 0.62);
-      if (!frozen && closeZ && closeX) {
+      const closeY = Math.abs(coin.baseY - (runnerY + 0.9)) < (this.magnet ? 1.6 : 1.15);
+      if (!frozen && closeZ && closeX && closeY) {
         this.coinItems.splice(i, 1);
         this.coins++;
         picked++;
@@ -252,7 +271,70 @@ export class World {
       this.doubleBonus += (distanceDelta * 8 + picked * 25 + nearMiss * 15) * (this.scoreMultiplier - 1);
     }
 
-    return { hit, picked, nearMiss, powerup };
+    return { picked, nearMiss, powerup };
+  }
+
+  /**
+   * Highest solid surface under the runner right now. Trains are the only
+   * elevated surface; a jump that reaches the roof is caught here instead of
+   * being treated as a side collision.
+   */
+  getSurface(x: number, y: number): Surface {
+    let surface: Surface = { y: 0, obstacle: null };
+    for (const obstacle of this.obstacles) {
+      if (obstacle.kind !== 'train') continue;
+      // Keep the roof under the runner until the whole car has passed the
+      // player's collision box, otherwise falling off the back clips it.
+      if (Math.abs(obstacle.z) > obstacle.depth * 0.5 + 0.7) continue;
+      if (Math.abs(x - LANE_X[obstacle.lane]) > obstacle.width * 0.5 + 0.12) continue;
+      if (y < obstacle.top - 0.34) continue;
+      if (obstacle.top > surface.y) surface = { y: obstacle.top, obstacle };
+    }
+    return surface;
+  }
+
+  /** A train side close enough to grab while airborne. */
+  getWall(x: number, y: number): WallCandidate | null {
+    if (y < 0.45 || y > 1.95) return null;
+    let best: WallCandidate | null = null;
+    let bestGap = Infinity;
+    for (const obstacle of this.obstacles) {
+      if (obstacle.kind !== 'train') continue;
+      if (Math.abs(obstacle.z) > obstacle.depth * 0.5 - 0.1) continue;
+      const dx = x - LANE_X[obstacle.lane];
+      const distance = Math.abs(dx);
+      const edge = obstacle.width * 0.5;
+      if (distance < edge + 0.02 || distance > edge + 0.9) continue;
+      const gap = Math.abs(distance - edge);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = { obstacle, side: dx > 0 ? 1 : -1 };
+      }
+    }
+    return best;
+  }
+
+  /** The train a grounded runner can vault onto, if there is one. */
+  canClimb(x: number): Obstacle | null {
+    for (const obstacle of this.obstacles) {
+      if (obstacle.kind !== 'train') continue;
+      if (Math.abs(x - LANE_X[obstacle.lane]) > obstacle.width * 0.5) continue;
+      const nearEdge = obstacle.z + obstacle.depth * 0.5;
+      if (nearEdge > -2.4 && nearEdge < 0.6) return obstacle;
+    }
+    return null;
+  }
+
+  checkCollision(x: number, y: number, height: number, ignoredObstacle: Obstacle | null): Obstacle | null {
+    for (const obstacle of this.obstacles) {
+      if (obstacle === ignoredObstacle) continue;
+      if (this.hits(obstacle, x, y, height)) return obstacle;
+    }
+    return null;
+  }
+
+  addBonus(points: number): void {
+    this.bonusScore += points;
   }
 
   removeObstacle(obstacle: Obstacle): void {
@@ -263,7 +345,7 @@ export class World {
   }
 
   get score(): number {
-    return Math.floor(this.distance * 8 + this.coins * 25 + this.nearMisses * 15 + this.doubleBonus);
+    return Math.floor(this.distance * 8 + this.coins * 25 + this.nearMisses * 15 + this.doubleBonus + this.bonusScore);
   }
 
   private hits(obstacle: Obstacle, x: number, y: number, height: number): boolean {
@@ -425,8 +507,6 @@ export class World {
   private createObstacle(kind: ObstacleKind, lane: number, z: number): void {
     const group = new THREE.Group();
     group.position.set(LANE_X[lane], 0, z);
-    const model = this.models[kind].clone(true);
-    group.add(model);
 
     const specs: Record<ObstacleKind, { width: number; depth: number; bottom: number; top: number; shadow: number }> = {
       barrier: { width: 1.8, depth: 0.55, bottom: 0, top: 0.98, shadow: 1.1 },
@@ -434,8 +514,22 @@ export class World {
       train: { width: 1.86, depth: 4.8, bottom: 0, top: 2.14, shadow: 5.3 },
     };
     const spec = specs[kind];
+
+    // Trains are one to three cars long. Longer trains give the side-grab
+    // enough runway to feel like a wall run instead of a single-frame trick.
+    const carLength = 4.8;
+    const carGap = 0.12;
+    const roll = Math.random();
+    const cars = kind === 'train' ? (roll < 0.35 ? 1 : roll < 0.75 ? 2 : 3) : 1;
+    const depth = kind === 'train' ? cars * carLength + (cars - 1) * carGap : spec.depth;
+    for (let i = 0; i < cars; i++) {
+      const car = this.models[kind].clone(true);
+      if (kind === 'train') car.position.z = (i - (cars - 1) / 2) * (carLength + carGap);
+      group.add(car);
+    }
+
     const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(spec.width + 0.35, spec.shadow),
+      new THREE.PlaneGeometry(spec.width + 0.35, kind === 'train' ? depth + 0.5 : spec.shadow),
       this.obstacleShadowMat,
     );
     shadow.rotation.x = -Math.PI / 2;
@@ -447,18 +541,26 @@ export class World {
     this.scene.add(group);
     this.obstacles.push({
       kind, mesh: group, lane, z, prevZ: z,
-      width: spec.width, depth: spec.depth, bottom: spec.bottom, top: spec.top,
-      nearMissed: false,
+      width: spec.width, depth, bottom: spec.bottom, top: spec.top,
+      cars, nearMissed: false,
     });
+
+    if (kind === 'train') {
+      // A coin trail on the roof makes the elevated route worth taking.
+      const count = Math.floor(depth / 1.35);
+      for (let i = 0; i < count; i++) {
+        this.createCoin(lane, z - depth * 0.5 + 0.9 + i * 1.35, 2.78);
+      }
+    }
   }
 
-  private createCoin(lane: number, z: number): void {
+  private createCoin(lane: number, z: number, baseY = 1.02, x = LANE_X[lane]): void {
     if (this.coinItems.length >= MAX_COINS) return;
     this.coinItems.push({
       lane,
-      x: LANE_X[lane],
+      x,
       z,
-      baseY: 1.02,
+      baseY,
       spin: Math.random() * Math.PI * 2,
     });
   }

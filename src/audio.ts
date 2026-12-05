@@ -44,6 +44,16 @@ export class Sfx {
     this.tone(230, 0.16, 'sine', 0.05, 540);
   }
 
+  climb(): void {
+    this.tone(330, 0.1, 'triangle', 0.045, 520);
+    window.setTimeout(() => this.tone(660, 0.13, 'triangle', 0.035, 880), 60);
+  }
+
+  wallRun(): void {
+    this.tone(180, 0.18, 'sawtooth', 0.03, 420);
+    this.noise(0.12, 0.022, 2600);
+  }
+
   slide(): void {
     this.tone(130, 0.14, 'sawtooth', 0.025, 70);
   }

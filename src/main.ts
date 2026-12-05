@@ -301,7 +301,17 @@ function action(kind: 'left' | 'right' | 'jump' | 'slide'): void {
     return;
   }
   if (kind === 'jump') {
-    if (runner.jump()) sfx.jump();
+    const climb = runner.y <= runner.surfaceY + 0.02 ? world.canClimb(runner.x) : null;
+    const jumped = runner.jump(climb);
+    if (jumped === 'climb') {
+      sfx.climb();
+      toast('跃上车顶');
+    } else if (jumped === 'wall') {
+      sfx.climb();
+      toast('飞檐走壁 · 攀上车顶');
+    } else if (jumped) {
+      sfx.jump();
+    }
     return;
   }
   if (runner.startSlide()) sfx.slide();
@@ -317,7 +327,8 @@ function toast(text: string): void {
 }
 
 function updateCamera(dt: number): void {
-  const targetX = runner.x * 0.16;
+  // Lean the camera toward the wall so the clinging runner stays visible.
+  const targetX = runner.x * (runner.wall ? 0.45 : 0.16);
   const follow = 1 - Math.exp(-dt * 4.2);
   camera.position.x += (targetX - camera.position.x) * follow;
   camera.position.y = baseY;
@@ -449,8 +460,22 @@ function frame(): void {
   if (state === 'running' || state === 'crash') {
     world.magnet = power.magnet > 0;
     world.scoreMultiplier = power.x2 > 0 ? 2 : 1;
-    const result = world.update(dt, runner.x, runner.y, runner.height, state === 'crash');
-    runner.update(dt, world.speed, state);
+    const frozen = state === 'crash';
+    const result = world.update(dt, runner.x, runner.y, runner.height, frozen, runner.ignoredObstacle);
+    const surface = world.getSurface(runner.x, runner.y);
+    const wallCandidate = world.getWall(runner.x, runner.y);
+    runner.update(dt, world.speed, state, surface, wallCandidate);
+
+    if (runner.wallStarted) {
+      world.addBonus(40);
+      sfx.wallRun();
+      toast('飞檐走壁 +40');
+    }
+    if (runner.wallEnded) {
+      world.addBonus(25);
+      sfx.climb();
+      toast('攀上车顶 +25');
+    }
 
     if (result.picked > 0) sfx.coin();
     if (result.nearMiss > 0) {
@@ -460,11 +485,12 @@ function frame(): void {
     }
     if (result.powerup) activatePower(result.powerup);
 
-    if (result.hit && state === 'running') {
+    const hit = frozen ? null : world.checkCollision(runner.x, runner.y, runner.height, runner.ignoredObstacle);
+    if (hit && state === 'running') {
       if (power.shield) {
         power.shield = false;
         runner.setShield(false);
-        world.removeObstacle(result.hit);
+        world.removeObstacle(hit);
         sfx.shieldBreak();
         shake = 0.65;
         toast('护盾抵挡了撞击');
