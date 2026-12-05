@@ -5,6 +5,7 @@ import { box, getBlobTexture, makeSignTexture, mergeModelToVertexColors, mergePa
 type ObstacleKind = 'barrier' | 'overhead' | 'train';
 export type PowerUpKind = 'shield' | 'magnet' | 'x2';
 const MAX_COINS = 96;
+const RAMP_LEN = 3.2;
 
 interface Chunk {
   group: THREE.Group;
@@ -22,6 +23,7 @@ export interface Obstacle {
   bottom: number;
   top: number;
   cars: number;
+  ramp: boolean;
   nearMissed: boolean;
 }
 
@@ -55,6 +57,7 @@ export interface WorldModels {
   barrier: THREE.Object3D;
   overhead: THREE.Object3D;
   train: THREE.Object3D;
+  ramp: THREE.Object3D;
   coin: THREE.Object3D;
   powerups: Record<PowerUpKind, THREE.Object3D>;
 }
@@ -283,10 +286,17 @@ export class World {
     let surface: Surface = { y: 0, obstacle: null };
     for (const obstacle of this.obstacles) {
       if (obstacle.kind !== 'train') continue;
+      if (Math.abs(x - LANE_X[obstacle.lane]) > obstacle.width * 0.5 + 0.12) continue;
+      const near = obstacle.z + obstacle.depth * 0.5;
+      // A ramp is walkable from track level: the runner is carried up its
+      // slope, which is the intended way onto a roof.
+      if (obstacle.ramp && near > -0.2 && near < RAMP_LEN + 0.2) {
+        const height = this.rampHeight(obstacle);
+        if (y <= height + 0.32 && height > surface.y) surface = { y: height, obstacle };
+      }
       // Keep the roof under the runner until the whole car has passed the
       // player's collision box, otherwise falling off the back clips it.
       if (Math.abs(obstacle.z) > obstacle.depth * 0.5 + 0.7) continue;
-      if (Math.abs(x - LANE_X[obstacle.lane]) > obstacle.width * 0.5 + 0.12) continue;
       if (y < obstacle.top - 0.34) continue;
       if (obstacle.top > surface.y) surface = { y: obstacle.top, obstacle };
     }
@@ -314,15 +324,10 @@ export class World {
     return best;
   }
 
-  /** The train a grounded runner can vault onto, if there is one. */
-  canClimb(x: number): Obstacle | null {
-    for (const obstacle of this.obstacles) {
-      if (obstacle.kind !== 'train') continue;
-      if (Math.abs(x - LANE_X[obstacle.lane]) > obstacle.width * 0.5) continue;
-      const nearEdge = obstacle.z + obstacle.depth * 0.5;
-      if (nearEdge > -2.4 && nearEdge < 0.6) return obstacle;
-    }
-    return null;
+  /** Height of the ramp deck under the runner as the train passes. */
+  private rampHeight(obstacle: Obstacle): number {
+    const near = obstacle.z + obstacle.depth * 0.5;
+    return THREE.MathUtils.clamp(near / RAMP_LEN, 0, 1) * obstacle.top;
   }
 
   checkCollision(x: number, y: number, height: number, ignoredObstacle: Obstacle | null): Obstacle | null {
@@ -352,6 +357,10 @@ export class World {
     const halfWidth = (obstacle.width + PLAYER_WIDTH) * 0.5;
     if (Math.abs(x - LANE_X[obstacle.lane]) > halfWidth) return false;
     if (y >= obstacle.top - 0.02 || y + height <= obstacle.bottom + 0.02) return false;
+    if (obstacle.kind === 'train' && obstacle.ramp) {
+      const near = obstacle.z + obstacle.depth * 0.5;
+      if (near > -0.2 && near < RAMP_LEN + 0.3 && y <= this.rampHeight(obstacle) + 0.18) return false;
+    }
     const halfDepth = obstacle.depth * 0.5;
     const zMin = Math.min(obstacle.prevZ, obstacle.z) - halfDepth;
     const zMax = Math.max(obstacle.prevZ, obstacle.z) + halfDepth;
@@ -527,6 +536,12 @@ export class World {
       if (kind === 'train') car.position.z = (i - (cars - 1) / 2) * (carLength + carGap);
       group.add(car);
     }
+    const hasRamp = kind === 'train' && Math.random() < 0.48;
+    if (hasRamp) {
+      const ramp = this.models.ramp.clone(true);
+      ramp.position.z = depth * 0.5 - RAMP_LEN;
+      group.add(ramp);
+    }
 
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(spec.width + 0.35, kind === 'train' ? depth + 0.5 : spec.shadow),
@@ -542,7 +557,7 @@ export class World {
     this.obstacles.push({
       kind, mesh: group, lane, z, prevZ: z,
       width: spec.width, depth, bottom: spec.bottom, top: spec.top,
-      cars, nearMissed: false,
+      cars, ramp: hasRamp, nearMissed: false,
     });
 
     if (kind === 'train') {

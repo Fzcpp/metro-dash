@@ -23,7 +23,8 @@ export class Runner {
   slide = 0;
   surfaceY = 0;
   wall: { obstacle: Obstacle; side: -1 | 1 } | null = null;
-  vaultObstacle: Obstacle | null = null;
+  onRamp = false;
+  rampObstacle: Obstacle | null = null;
   wallStarted = false;
   wallEnded = false;
   private targetX = 0;
@@ -139,7 +140,8 @@ export class Runner {
     this.slide = 0;
     this.surfaceY = 0;
     this.wall = null;
-    this.vaultObstacle = null;
+    this.onRamp = false;
+    this.rampObstacle = null;
     this.wallStarted = false;
     this.wallEnded = false;
     this.wallTime = 0;
@@ -164,8 +166,8 @@ export class Runner {
   get height(): number { return this.slide > 0 ? SLIDE_HEIGHT : PLAYER_HEIGHT; }
   get alive(): boolean { return this.state !== 'crash' && this.state !== 'over'; }
   get wallObstacle(): Obstacle | null { return this.wall?.obstacle ?? null; }
-  /** Obstacles the runner is currently climbing through, so no side collision. */
-  get ignoredObstacle(): Obstacle | null { return this.wall?.obstacle ?? this.vaultObstacle; }
+  /** The train side being wall-run, which must not count as a collision. */
+  get ignoredObstacle(): Obstacle | null { return this.wall?.obstacle ?? this.rampObstacle; }
 
   move(dir: -1 | 1): boolean {
     if (this.wall) {
@@ -190,7 +192,7 @@ export class Runner {
     return true;
   }
 
-  jump(climb: Obstacle | null = null): 'jump' | 'climb' | 'wall' | false {
+  jump(): 'jump' | 'wall' | false {
     if (this.state !== 'running') return false;
     if (this.wall) {
       // Wall jump: pop up onto the roof of the train we are holding onto.
@@ -214,11 +216,10 @@ export class Runner {
     // Jumping cancels a slide immediately; this is the responsive choice.
     this.slide = 0;
     this.jumpBuffer = 0;
-    // A vault has enough lift to clear the train roof (2.14m). Ignore the
-    // train's side until the runner is above its roof.
-    this.vaultObstacle = climb;
-    this.vy = climb ? 11.4 : JUMP_VELOCITY;
-    return climb ? 'climb' : 'jump';
+    // A normal jump cannot reach a train roof: ramps and wall jumps are the
+    // intended ways up.
+    this.vy = JUMP_VELOCITY;
+    return 'jump';
   }
 
   startSlide(): boolean {
@@ -242,7 +243,8 @@ export class Runner {
   crash(): void {
     this.state = 'crash';
     this.wall = null;
-    this.vaultObstacle = null;
+    this.onRamp = false;
+    this.rampObstacle = null;
     this.crashTime = 0;
     this.vy = 0;
     this.y = 0;
@@ -268,10 +270,10 @@ export class Runner {
       this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
       this.lateralIntent = Math.max(0, this.lateralIntent - dt);
       this.wallCooldown = Math.max(0, this.wallCooldown - dt);
-      if (this.vaultObstacle && (
-        this.y >= this.vaultObstacle.top - 0.01
-        || Math.abs(this.vaultObstacle.z) > this.vaultObstacle.depth * 0.5 + 0.7
-      )) this.vaultObstacle = null;
+      this.rampObstacle = surface.obstacle?.ramp && this.y > 0.05 && this.y < surface.obstacle.top - 0.05
+        ? surface.obstacle
+        : null;
+      this.onRamp = this.rampObstacle !== null;
 
       if (this.wall) {
         const obstacle = this.wall.obstacle;

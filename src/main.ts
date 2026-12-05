@@ -67,11 +67,12 @@ let runner: Runner;
 
 const MODEL_ROOT = 'assets/models/generated/';
 try {
-  const [runnerGltf, barrierGltf, overheadGltf, trainGltf, coinGltf, powerGltf] = await Promise.all([
+  const [runnerGltf, barrierGltf, overheadGltf, trainGltf, rampGltf, coinGltf, powerGltf] = await Promise.all([
     loader.loadAsync(`${MODEL_ROOT}metro_runner.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_barrier.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_overhead.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_train.glb`),
+    loader.loadAsync(`${MODEL_ROOT}metro_train_ramp.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_coin.glb`),
     loader.loadAsync(`${MODEL_ROOT}metro_powerups.glb`),
   ]);
@@ -85,6 +86,7 @@ try {
     barrier: mergeModelByMaterial(barrierGltf.scene),
     overhead: mergeModelByMaterial(overheadGltf.scene),
     train: mergeModelByMaterial(trainGltf.scene),
+    ramp: mergeModelByMaterial(rampGltf.scene),
     coin: coinGltf.scene,
     powerups: {
       shield: powerNode('shield'),
@@ -109,6 +111,7 @@ let lastHudScore = -1;
 let lastHudDistance = -1;
 let lastHudCoins = -1;
 let milestone = 300;
+let wasOnRamp = false;
 
 function readBest(): number {
   try {
@@ -247,6 +250,7 @@ function startRun(): void {
   lastHudDistance = -1;
   lastHudCoins = -1;
   milestone = 300;
+  wasOnRamp = false;
   crashTimer = 0;
   shake = 0;
   setState('running');
@@ -301,12 +305,8 @@ function action(kind: 'left' | 'right' | 'jump' | 'slide'): void {
     return;
   }
   if (kind === 'jump') {
-    const climb = runner.y <= runner.surfaceY + 0.02 ? world.canClimb(runner.x) : null;
-    const jumped = runner.jump(climb);
-    if (jumped === 'climb') {
-      sfx.climb();
-      toast('跃上车顶');
-    } else if (jumped === 'wall') {
+    const jumped = runner.jump();
+    if (jumped === 'wall') {
       sfx.climb();
       toast('飞檐走壁 · 攀上车顶');
     } else if (jumped) {
@@ -466,6 +466,11 @@ function frame(): void {
     const wallCandidate = world.getWall(runner.x, runner.y);
     runner.update(dt, world.speed, state, surface, wallCandidate);
 
+    if (runner.onRamp && !wasOnRamp) {
+      sfx.wallRun();
+      toast('沿坡道冲上车顶');
+    }
+    wasOnRamp = runner.onRamp;
     if (runner.wallStarted) {
       world.addBonus(40);
       sfx.wallRun();

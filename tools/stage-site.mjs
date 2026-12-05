@@ -24,7 +24,7 @@ copyFileSync(bundle, join(site, 'game.js'));
 const models = join(root, 'assets', 'models', 'generated');
 if (!existsSync(models)) throw new Error('assets/models/generated missing; run npm run models first');
 const glbs = readdirSync(models).filter(file => file.endsWith('.glb') && !file.startsWith('_'));
-if (glbs.length < 6) throw new Error(`expected 6 model GLBs, found ${glbs.length}`);
+if (glbs.length < 7) throw new Error(`expected 7 model GLBs, found ${glbs.length}`);
 const modelOut = join(site, 'assets', 'models', 'generated');
 mkdirSync(modelOut, { recursive: true });
 for (const file of glbs) copyFileSync(join(models, file), join(modelOut, file));

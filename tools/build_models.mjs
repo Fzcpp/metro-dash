@@ -18,6 +18,7 @@ const models = [
   ['metro_barrier.forma', 'metro_barrier.glb'],
   ['metro_overhead.forma', 'metro_overhead.glb'],
   ['metro_train.forma', 'metro_train.glb'],
+  ['metro_train_ramp.forma', 'metro_train_ramp.glb'],
   ['metro_coin.forma', 'metro_coin.glb'],
   ['metro_powerups.forma', 'metro_powerups.glb'],
 ];

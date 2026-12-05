@@ -32,7 +32,7 @@ npm run stage
 
 - `npm run models` 仅在修改 `.forma` 后执行，需要全局 `forma`；生成 `assets/models/generated/*.glb` 并提交。
 - 改 `src/` 后 bump `index.html` 的 `game.js?v=NN`；改 `styles.css` 后 bump `styles.css?v=NN`。
-- `npm run stage` 会校验 6 个模型 GLB 并复制到 `site/`。
+- `npm run stage` 会校验 7 个模型 GLB 并复制到 `site/`。
 
 ## 模型
 
@@ -41,6 +41,7 @@ npm run stage
   - `assets/models/src/metro_barrier.forma`
   - `assets/models/src/metro_overhead.forma`
   - `assets/models/src/metro_train.forma`
+  - `assets/models/src/metro_train_ramp.forma`（橙色登车坡道）
   - `assets/models/src/metro_coin.forma`
   - `assets/models/src/metro_powerups.forma`（shield / magnet / x2）
 - forma 使用 Z-up；导出 GLB 时自动转 Y-up。Three 里的 `x` 对应 forma `x`，`y` 对应 forma `z`，`z` 对应 forma `-y`。
@@ -54,7 +55,7 @@ npm run stage
 1. 首屏 → 开始 → 跑动，角色朝向正确（背对镜头），跑步/变道动作正常。
 2. 左右变道、跳跃、滑铲；跳跃中途按下也能立即下蹲/快速落地；手机滑动/底部按钮可用。
 3. 三类障碍的碰撞和视觉尺寸一致：路障跳、闸门滑、列车可以躲开或跃上车顶。
-4. 迎着列车起跳能撑上车顶；空中向列车侧移动会飞檐走壁，跳跃可翻上车顶，车顶金币可收集。
+4. 有橙色坡道的列车可以直接跑上车顶；普通跳跃不能上车顶。空中向长列车侧移动会飞檐走壁，跳跃可翻上车顶，车顶金币可收集。
 5. 护盾抵挡一次撞击；磁铁吸金币；双倍得分结束不回扣分数。
 6. 擦身而过触发加分和青色闪屏；新纪录在结算页显示。
 7. 金币收集、得分、距离、最高分、音效开关、暂停/继续/重开。
