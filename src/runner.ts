@@ -24,7 +24,6 @@ export class Runner {
   private phase = 0;
   private crashTime = 0;
   private jumpBuffer = 0;
-  private slideBuffer = 0;
   private state: RunnerState = 'ready';
 
   private body = new THREE.Group();
@@ -129,7 +128,6 @@ export class Runner {
     this.phase = 0;
     this.crashTime = 0;
     this.jumpBuffer = 0;
-    this.slideBuffer = 0;
     this.state = 'ready';
     this.shieldBubble.visible = false;
     this.root.position.set(0, 0, 0);
@@ -163,19 +161,17 @@ export class Runner {
     // Jumping cancels a slide immediately; this is the responsive choice.
     this.slide = 0;
     this.jumpBuffer = 0;
-    this.slideBuffer = 0;
     this.vy = JUMP_VELOCITY;
     return true;
   }
 
   startSlide(): boolean {
     if (this.state !== 'running') return false;
-    if (this.y > 0.01) {
-      this.slideBuffer = 0.16;
-      return false;
-    }
-    this.slideBuffer = 0;
-    this.slide = 0.58;
+    // Down always works immediately, including in mid-air: the runner tucks
+    // into the slide pose and is slammed into the ground instead of waiting
+    // for the jump arc to finish.
+    this.slide = Math.max(this.slide, 0.58);
+    if (this.y > 0.01) this.vy = Math.min(this.vy, -14);
     return true;
   }
 
@@ -191,15 +187,9 @@ export class Runner {
     this.state = state;
     if (state === 'running') {
       this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
-      this.slideBuffer = Math.max(0, this.slideBuffer - dt);
-      if (this.y <= 0.01 && this.slide <= 0) {
-        if (this.jumpBuffer > 0) {
-          this.jumpBuffer = 0;
-          this.vy = JUMP_VELOCITY;
-        } else if (this.slideBuffer > 0) {
-          this.slideBuffer = 0;
-          this.slide = 0.58;
-        }
+      if (this.y <= 0.01 && this.slide <= 0 && this.jumpBuffer > 0) {
+        this.jumpBuffer = 0;
+        this.vy = JUMP_VELOCITY;
       }
       if (this.y > 0 || this.vy > 0) {
         this.vy -= GRAVITY * dt;
