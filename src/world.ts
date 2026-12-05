@@ -290,7 +290,7 @@ export class World {
       const near = obstacle.z + obstacle.depth * 0.5;
       // A ramp is walkable from track level: the runner is carried up its
       // slope, which is the intended way onto a roof.
-      if (obstacle.ramp && near > -0.2 && near < RAMP_LEN + 0.2) {
+      if (obstacle.ramp && near > -RAMP_LEN - 0.2 && near < 0.2) {
         const height = this.rampHeight(obstacle);
         if (y <= height + 0.32 && height > surface.y) surface = { y: height, obstacle };
       }
@@ -327,7 +327,7 @@ export class World {
   /** Height of the ramp deck under the runner as the train passes. */
   private rampHeight(obstacle: Obstacle): number {
     const near = obstacle.z + obstacle.depth * 0.5;
-    return THREE.MathUtils.clamp(near / RAMP_LEN, 0, 1) * obstacle.top;
+    return THREE.MathUtils.clamp((near + RAMP_LEN) / RAMP_LEN, 0, 1) * obstacle.top;
   }
 
   checkCollision(x: number, y: number, height: number, ignoredObstacle: Obstacle | null): Obstacle | null {
@@ -359,7 +359,7 @@ export class World {
     if (y >= obstacle.top - 0.02 || y + height <= obstacle.bottom + 0.02) return false;
     if (obstacle.kind === 'train' && obstacle.ramp) {
       const near = obstacle.z + obstacle.depth * 0.5;
-      if (near > -0.2 && near < RAMP_LEN + 0.3 && y <= this.rampHeight(obstacle) + 0.18) return false;
+      if (near > -RAMP_LEN - 0.2 && near < 0.3 && y <= this.rampHeight(obstacle) + 0.18) return false;
     }
     const halfDepth = obstacle.depth * 0.5;
     const zMin = Math.min(obstacle.prevZ, obstacle.z) - halfDepth;
@@ -539,7 +539,9 @@ export class World {
     const hasRamp = kind === 'train' && Math.random() < 0.48;
     if (hasRamp) {
       const ramp = this.models.ramp.clone(true);
-      ramp.position.z = depth * 0.5 - RAMP_LEN;
+      // The slope sits *ahead* of the car: its low end at +3.2m, its high end
+      // flush with the roof at the train's front edge.
+      ramp.position.z = depth * 0.5 + 0.8;
       group.add(ramp);
     }
 
