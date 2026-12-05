@@ -563,7 +563,14 @@ export class World {
     });
 
     if (kind === 'train') {
-      // A coin trail on the roof makes the elevated route worth taking.
+      // A coin trail climbing the ramp makes the boarding route obvious from
+      // a distance, then the roof trail continues the reward.
+      if (hasRamp) {
+        const near = z + depth * 0.5;
+        for (let i = 0; i < 4; i++) {
+          this.createCoin(lane, near + 2.8 - i * 0.8, 0.95 + i * 0.42);
+        }
+      }
       const count = Math.floor(depth / 1.35);
       for (let i = 0; i < count; i++) {
         this.createCoin(lane, z - depth * 0.5 + 0.9 + i * 1.35, 2.78);

@@ -256,16 +256,19 @@ function startRun(): void {
   setState('running');
   updateHud(true);
   sfx.start();
+  sfx.startMusic();
 }
 
 function pauseRun(): void {
   if (state !== 'running') return;
+  sfx.stopMusic();
   setState('paused');
 }
 
 function resumeRun(): void {
   if (state !== 'paused') return;
   setState('running');
+  sfx.startMusic();
 }
 
 function crash(): void {
@@ -274,6 +277,7 @@ function crash(): void {
   crashTimer = 0;
   shake = 1;
   runner.crash();
+  sfx.stopMusic();
   sfx.crash();
 }
 
@@ -429,6 +433,7 @@ document.addEventListener('visibilitychange', () => {
 (window as any).__metro = {
   world,
   runner,
+  sfx,
   camera,
   scene,
   start: startRun,
@@ -458,6 +463,7 @@ function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
 
   if (state === 'running' || state === 'crash') {
+    sfx.setIntensity(Math.min(1, world.distance / 4000));
     world.magnet = power.magnet > 0;
     world.scoreMultiplier = power.x2 > 0 ? 2 : 1;
     const frozen = state === 'crash';
@@ -469,6 +475,11 @@ function frame(): void {
     if (runner.onRamp && !wasOnRamp) {
       sfx.wallRun();
       toast('沿坡道冲上车顶');
+    }
+    if (wasOnRamp && !runner.onRamp && runner.y >= 2.0) {
+      world.addBonus(30);
+      sfx.climb();
+      toast('车顶 +30');
     }
     wasOnRamp = runner.onRamp;
     if (runner.wallStarted) {
