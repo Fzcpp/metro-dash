@@ -40,6 +40,7 @@ export interface WallCandidate {
 interface Coin {
   lane: number;
   x: number;
+  y: number;
   z: number;
   baseY: number;
   spin: number;
@@ -215,18 +216,32 @@ export class World {
 
     let picked = 0;
     this.coinSpin += dt * 3.2;
+    const runnerCenterY = runnerY + 0.9;
     for (let i = this.coinItems.length - 1; i >= 0; i--) {
       const coin = this.coinItems[i];
+      const previousZ = coin.z;
       coin.z += move;
-      if (this.magnet) {
-        coin.x += (runnerX - coin.x) * Math.min(1, dt * 10);
-      } else {
-        coin.x = LANE_X[coin.lane];
-      }
+
+      // The magnet is a local pickup radius, not a global lane snap. Coins
+      // outside it stay in their lane; coins inside curve toward the runner in
+      // 3D and fly into the collection radius.
+      // Only coins ahead of (or level with) the runner are attracted; a coin
+      // that already passed is not dragged sideways behind the player.
+      const inRange = this.magnet
+        && coin.z > -8 && coin.z < 0.4
+        && Math.abs(coin.x - runnerX) < 5
+        && Math.abs(coin.y - runnerCenterY) < 1.6;
+      const targetX = inRange ? runnerX : LANE_X[coin.lane];
+      const targetY = inRange ? runnerCenterY : coin.baseY;
+      const ease = Math.min(1, dt * (inRange ? 10 : 5));
+      coin.x += (targetX - coin.x) * ease;
+      coin.y += (targetY - coin.y) * ease;
+
       coin.spin += dt * 3.2;
-      const closeZ = Math.abs(coin.z) < (this.magnet ? 1.4 : 0.6);
-      const closeX = Math.abs(coin.x - runnerX) < (this.magnet ? 1.05 : 0.62);
-      const closeY = Math.abs(coin.baseY - (runnerY + 0.9)) < (this.magnet ? 1.6 : 1.15);
+      // Swept z check so a coin cannot tunnel through the runner at high speed.
+      const closeZ = this.magnet ? (coin.z > -1.0 && coin.z < 0.9) : (previousZ <= 0.6 && coin.z >= -0.6);
+      const closeX = Math.abs(coin.x - runnerX) < (this.magnet ? 0.95 : 0.62);
+      const closeY = Math.abs(coin.y - runnerCenterY) < 0.95;
       if (!frozen && closeZ && closeX && closeY) {
         this.coinItems.splice(i, 1);
         this.coins++;
@@ -241,7 +256,7 @@ export class World {
       const coin = this.coinItems[i];
       this.coinDummy.position.set(
         coin.x,
-        coin.baseY + Math.sin(this.distance * 0.8 + coin.z) * 0.06,
+        coin.y + Math.sin(this.distance * 0.8 + coin.z) * 0.06,
         coin.z,
       );
       this.coinDummy.rotation.set(0, coin.spin, Math.PI / 4);
@@ -583,6 +598,7 @@ export class World {
     this.coinItems.push({
       lane,
       x,
+      y: baseY,
       z,
       baseY,
       spin: Math.random() * Math.PI * 2,
