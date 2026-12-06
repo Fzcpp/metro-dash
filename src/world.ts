@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHUNK_LEN, LANE_X, MAX_SPEED, PLAYER_DEPTH, PLAYER_HEIGHT, PLAYER_WIDTH, START_SPEED, TRACK_WIDTH } from './config';
-import { box, getBlobTexture, makeSignTexture, mergeModelToVertexColors, mergeParts } from './visuals';
+import { box, getBlobTexture, getGlowTexture, makeSignTexture, mergeModelToVertexColors, mergeParts } from './visuals';
 
 type ObstacleKind = 'barrier' | 'overhead' | 'train';
 export type PowerUpKind = 'shield' | 'magnet' | 'x2';
@@ -103,6 +103,46 @@ export class World {
     map: makeSignTexture('NIGHT LINE', '#5ff0ff'),
     toneMapped: false,
     transparent: true,
+    side: THREE.DoubleSide,
+  });
+  private matWalkway = new THREE.MeshStandardMaterial({ color: 0x2b3049, roughness: 0.9, metalness: 0.05, flatShading: true });
+  private matBallast = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.98, metalness: 0.02, flatShading: true });
+  private matCatenary = new THREE.MeshStandardMaterial({ color: 0x20283a, roughness: 0.45, metalness: 0.7, flatShading: true });
+  private matWire = new THREE.MeshBasicMaterial({ color: 0x475a78, fog: true });
+  private matSafety = new THREE.MeshBasicMaterial({ color: 0xffb13c, toneMapped: false });
+  private matBillboard = [
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('NIGHT', '#5ff0ff'), toneMapped: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('METRO', '#ff4fd8'), toneMapped: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('24H', '#ffc76b'), toneMapped: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('DREAM', '#a9c6ff'), toneMapped: false, side: THREE.DoubleSide }),
+  ];
+  private glowWarm = new THREE.SpriteMaterial({
+    map: getGlowTexture(), color: 0xffc76b, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private glowCyan = new THREE.SpriteMaterial({
+    map: getGlowTexture(), color: 0x5ff0ff, transparent: true, opacity: 0.8,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private glowPink = new THREE.SpriteMaterial({
+    map: getGlowTexture(), color: 0xff4fd8, transparent: true, opacity: 0.8,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private lightPoolWarm = new THREE.MeshBasicMaterial({
+    map: getGlowTexture(), color: 0xff9a5a, transparent: true, opacity: 0.22,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private lightPoolCyan = new THREE.MeshBasicMaterial({
+    map: getGlowTexture(), color: 0x3cc9ff, transparent: true, opacity: 0.18,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private lightPoolGeo = new THREE.PlaneGeometry(3.5, 5.2);
+  private billboardGeo = new THREE.PlaneGeometry(2.3, 0.82);
+  private trainBeamGeo = new THREE.PlaneGeometry(2.6, 7);
+  private trainSignGeo = new THREE.PlaneGeometry(1.15, 0.3);
+  private matTrainSign = new THREE.MeshBasicMaterial({
+    map: makeSignTexture('EXPRESS', '#ffc76b'),
+    toneMapped: false,
     side: THREE.DoubleSide,
   });
   private obstacleShadowMat = new THREE.MeshBasicMaterial({
@@ -320,7 +360,9 @@ export class World {
 
   /** A train side close enough to grab while airborne. */
   getWall(x: number, y: number): WallCandidate | null {
-    if (y < 0.45 || y > 1.95) return null;
+    // Latches from the very start of a jump too; otherwise an early lane swipe
+    // crosses the side band before the runner has gained enough height.
+    if (y < 0.12 || y > 1.95) return null;
     let best: WallCandidate | null = null;
     let bestGap = Infinity;
     for (const obstacle of this.obstacles) {
@@ -404,6 +446,23 @@ export class World {
     group.add(new THREE.Mesh(mergeParts(sleepers), this.matSleeper));
     group.add(new THREE.Mesh(mergeParts(rails), this.matRail));
 
+    // Loose ballast gives the track surface some grain instead of a flat slab.
+    const ballastParts: THREE.BufferGeometry[] = [];
+    const ballastPalette = [0x2a2224, 0x34282a, 0x22212b, 0x3a2c28, 0x2d2a35];
+    for (let lane = 0; lane < 3; lane++) {
+      for (let i = 0; i < 34; i++) {
+        const size = 0.12 + Math.random() * 0.22;
+        ballastParts.push(box(
+          size, 0.035, size,
+          LANE_X[lane] + (Math.random() - 0.5) * 1.7,
+          0.018,
+          -CHUNK_LEN / 2 + Math.random() * CHUNK_LEN,
+          ballastPalette[(i + lane) % ballastPalette.length],
+        ));
+      }
+    }
+    group.add(new THREE.Mesh(mergeParts(ballastParts), this.matBallast));
+
     const barriers: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
       barriers.push(box(0.5, 0.55, CHUNK_LEN, side * (TRACK_WIDTH / 2 + 0.35), 0.275, 0));
@@ -413,39 +472,124 @@ export class World {
     }
     group.add(new THREE.Mesh(mergeParts(barriers), this.matBarrier));
 
+    const platforms: THREE.BufferGeometry[] = [];
+    const safety: THREE.BufferGeometry[] = [];
+    const edgeGlow: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+      platforms.push(box(2.1, 0.16, CHUNK_LEN, side * (TRACK_WIDTH / 2 + 1.55), 0.04, 0));
+      safety.push(box(0.1, 0.03, CHUNK_LEN, side * (TRACK_WIDTH / 2 + 0.62), 0.13, 0));
+      edgeGlow.push(box(0.05, 0.025, CHUNK_LEN, side * (TRACK_WIDTH / 2 + 0.55), 0.15, 0, side > 0 ? 0x5ff0ff : 0xff4fd8));
+      // Outer railing along the platform, broken into posts so it reads as a fence.
+      platforms.push(box(0.06, 0.06, CHUNK_LEN, side * (TRACK_WIDTH / 2 + 2.55), 0.92, 0));
+      for (let i = 0; i < 4; i++) {
+        platforms.push(box(0.07, 0.78, 0.07, side * (TRACK_WIDTH / 2 + 2.55), 0.52, -CHUNK_LEN / 2 + 3 + i * 7));
+      }
+    }
+    group.add(new THREE.Mesh(mergeParts(platforms), this.matWalkway));
+    group.add(new THREE.Mesh(mergeParts(safety), this.matSafety));
+    group.add(new THREE.Mesh(mergeParts(edgeGlow), this.matGlow));
+
+    // Catenary masts and contact wires give the corridor a recognisable
+    // railway silhouette instead of an empty tunnel of buildings.
+    const catenary: THREE.BufferGeometry[] = [];
+    const wireParts: THREE.BufferGeometry[] = [];
+    const insulators: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+      for (const zz of [-10, 4]) {
+        const poleX = side * (TRACK_WIDTH / 2 + 2.1);
+        catenary.push(box(0.16, 6.6, 0.16, poleX, 3.3, zz));
+        catenary.push(box(2.9, 0.12, 0.12, side * (TRACK_WIDTH / 2 + 0.65), 6.35, zz));
+        for (const lane of [0, 1, 2]) {
+          insulators.push(box(0.09, 0.09, 0.09, LANE_X[lane], 6.02, zz, side > 0 ? 0x5ff0ff : 0xff4fd8));
+        }
+      }
+      wireParts.push(box(0.035, 0.035, CHUNK_LEN, side * (TRACK_WIDTH / 2 + 1.85), 6.12, 0));
+    }
+    group.add(new THREE.Mesh(mergeParts(catenary), this.matCatenary));
+    group.add(new THREE.Mesh(mergeParts(wireParts), this.matWire));
+    group.add(new THREE.Mesh(mergeParts(insulators), this.matGlow));
+
+    // Free-standing platform signs break up the long dark gap between the
+    // track and the building faces.
+    for (const side of [-1, 1]) {
+      const sx = side * (TRACK_WIDTH / 2 + 2.95);
+      const sz = -CHUNK_LEN / 2 + 5 + Math.random() * (CHUNK_LEN - 10);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.0, 0.08), this.matCatenary);
+      post.position.set(sx, 1.5, sz);
+      group.add(post);
+      const board = new THREE.Mesh(
+        this.billboardGeo,
+        this.matBillboard[(this.chunkSerial + side + 4) % this.matBillboard.length],
+      );
+      board.position.set(sx - side * 0.08, 3.1, sz);
+      board.rotation.y = -side * 0.38;
+      board.scale.set(1.25, 1.25, 1.25);
+      board.userData.sharedGeometry = true;
+      group.add(board);
+    }
+
     const buildingParts: THREE.BufferGeometry[] = [];
     const windowParts: THREE.BufferGeometry[] = [];
     const buildingPalette = [0x1d2342, 0x242b4d, 0x31284a, 0x172d3a, 0x3b2a50, 0x20213b];
     const windowPalette = [0xffc76b, 0x5ff0ff, 0xff4fd8, 0xa9c6ff];
     let buildingIndex = 0;
     for (const side of [-1, 1]) {
-      for (let b = 0; b < 2; b++) {
-        const w = 3.2 + Math.random() * 3.2;
-        const d = 4.2 + Math.random() * 5;
-        const h = 7 + Math.random() * 15;
-        const bx = side * (7.2 + Math.random() * 5.5);
-        const bz = -CHUNK_LEN / 2 + 4.5 + Math.random() * (CHUNK_LEN - 9);
-        const color = buildingPalette[buildingIndex++ % buildingPalette.length];
+      for (let b = 0; b < 3; b++) {
+        const w = 2.8 + Math.random() * 3.6;
+        const d = 4.0 + Math.random() * 5.2;
+        const h = 6 + Math.random() * 18;
+        const bx = side * (7.4 + Math.random() * 5.8);
+        const bz = -CHUNK_LEN / 2 + 4 + Math.random() * (CHUNK_LEN - 8);
+        const color = buildingPalette[buildingIndex % buildingPalette.length];
+        const roofColor = new THREE.Color(color).multiplyScalar(1.5).getHex();
         buildingParts.push(box(w, h, d, bx, h / 2, bz, color));
-        const roofColor = new THREE.Color(color).multiplyScalar(1.45).getHex();
-        buildingParts.push(box(w + 0.35, 0.35, d + 0.35, bx, h + 0.17, bz, roofColor));
+        buildingParts.push(box(w + 0.35, 0.32, d + 0.35, bx, h + 0.16, bz, roofColor));
+        if (buildingIndex % 3 === 0) {
+          buildingParts.push(box(w * 0.34, 0.55, d * 0.28, bx + w * 0.14, h + 0.43, bz, roofColor));
+        }
 
         const innerX = bx - side * (w / 2 + 0.05);
-        const rows = 3;
-        const cols = 3;
+        const rows = 4;
+        const cols = 4;
         for (let row = 0; row < rows; row++) {
           for (let col = 0; col < cols; col++) {
-            if (Math.random() < 0.22) continue;
-            const wy = 1.8 + row * (h - 3.2) / rows;
-            const wz = bz + (col - 1) * d * 0.27;
+            if (Math.random() < 0.28) continue;
+            const wy = 1.6 + row * (h - 2.8) / rows;
+            const wz = bz + (col - 1.5) * d * 0.21;
             const wc = windowPalette[(row + col + buildingIndex) % windowPalette.length];
-            windowParts.push(box(0.1, 0.36, 0.55, innerX, wy, wz, wc));
+            windowParts.push(box(0.1, 0.28, 0.42, innerX, wy, wz, wc));
           }
         }
+
+        const neon = buildingIndex % 4 === 0 ? 0xff4fd8 : 0x5ff0ff;
+        const neonAlt = neon === 0x5ff0ff ? 0xffc76b : 0x5ff0ff;
+        windowParts.push(box(0.09, h * 0.7, 0.1, innerX, h * 0.52, bz - d * 0.42, neon));
+        windowParts.push(box(0.09, h * 0.46, 0.1, innerX, h * 0.42, bz + d * 0.42, neonAlt));
         if (buildingIndex % 2 === 0) {
-          const neon = buildingIndex % 4 === 0 ? 0xff4fd8 : 0x5ff0ff;
-          windowParts.push(box(0.09, h * 0.66, 0.12, innerX, h * 0.52, bz + d / 2 - 0.35, neon));
+          windowParts.push(box(0.09, 0.07, d * 0.82, innerX, h + 0.26, bz, neon));
         }
+
+        if (buildingIndex % 2 === 1) {
+          const antennaH = 1.2 + Math.random() * 1.8;
+          buildingParts.push(box(0.05, antennaH, 0.05, bx, h + antennaH / 2, bz, 0x2a2f45));
+          const beacon = new THREE.Sprite(this.glowPink);
+          beacon.position.set(bx, h + antennaH + 0.1, bz);
+          beacon.scale.setScalar(0.55);
+          group.add(beacon);
+        }
+
+        if (buildingIndex % 3 === 0) {
+          const billboard = new THREE.Mesh(
+            this.billboardGeo,
+            this.matBillboard[buildingIndex % this.matBillboard.length],
+          );
+          billboard.position.set(innerX - side * 0.08, Math.min(h - 1.4, 4.2 + Math.random() * 2.2), bz + d * 0.12);
+          // Angle toward the chase camera instead of lying flat on the wall.
+          billboard.rotation.y = -side * 0.38;
+          billboard.userData.sharedGeometry = true;
+          group.add(billboard);
+        }
+        buildingIndex++;
       }
     }
     group.add(new THREE.Mesh(mergeParts(buildingParts), this.matBuilding));
@@ -458,7 +602,19 @@ export class World {
       for (const zz of [-9, 4]) {
         lampPoles.push(box(0.12, 4.7, 0.12, lx, 2.35, zz));
         lampPoles.push(box(1.1, 0.1, 0.1, lx - side * 0.5, 4.65, zz));
-        lampBulbs.push(box(0.2, 0.14, 0.2, lx - side * 1.0, 4.54, zz, (zz + side) % 2 === 0 ? 0xffc76b : 0x5ff0ff));
+        const bulbX = lx - side * 1.0;
+        const warm = (zz + side) % 2 === 0;
+        lampBulbs.push(box(0.2, 0.14, 0.2, bulbX, 4.54, zz, warm ? 0xffc76b : 0x5ff0ff));
+        const glow = new THREE.Sprite(warm ? this.glowWarm : this.glowCyan);
+        glow.position.set(bulbX, 4.54, zz);
+        glow.scale.setScalar(1.25);
+        group.add(glow);
+        const pool = new THREE.Mesh(this.lightPoolGeo, warm ? this.lightPoolWarm : this.lightPoolCyan);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(bulbX, 0.03, zz);
+        pool.renderOrder = 0;
+        pool.userData.sharedGeometry = true;
+        group.add(pool);
       }
     }
     group.add(new THREE.Mesh(mergeParts(lampPoles), this.matLampPole));
@@ -551,6 +707,24 @@ export class World {
       if (kind === 'train') car.position.z = (i - (cars - 1) / 2) * (carLength + carGap);
       group.add(car);
     }
+    if (kind === 'train') {
+      for (const side of [-1, 1]) {
+        const lamp = new THREE.Sprite(this.glowWarm);
+        lamp.position.set(side * 0.55, 0.8, depth * 0.5 + 0.05);
+        lamp.scale.setScalar(0.85);
+        group.add(lamp);
+      }
+      const beam = new THREE.Mesh(this.trainBeamGeo, this.lightPoolWarm);
+      beam.rotation.x = -Math.PI / 2;
+      beam.position.set(0, 0.02, depth * 0.5 + 3.4);
+      beam.renderOrder = 0;
+      beam.userData.sharedGeometry = true;
+      group.add(beam);
+      const sign = new THREE.Mesh(this.trainSignGeo, this.matTrainSign);
+      sign.position.set(0, 2.32, depth * 0.5 + 0.04);
+      sign.userData.sharedGeometry = true;
+      group.add(sign);
+    }
     const hasRamp = kind === 'train' && Math.random() < 0.48;
     if (hasRamp) {
       const ramp = this.models.ramp.clone(true);
@@ -616,7 +790,7 @@ export class World {
     this.scene.remove(chunk.group);
     chunk.group.traverse(obj => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh) mesh.geometry.dispose();
+      if (mesh.isMesh && !mesh.userData.sharedGeometry) mesh.geometry.dispose();
     });
   }
 

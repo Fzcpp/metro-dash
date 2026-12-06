@@ -54,6 +54,7 @@ python -m http.server 8765 --directory site
   - 导出 GLB：`assets/models/generated/*.glb`（已提交）
   - 重新导出：`npm run models`（需要全局 `forma` 命令）
 - 无尽赛道、城市和霓虹窗是运行时关卡生成器拼装的布局，不使用固定关卡资源。
+- 场景美术：接触网与馈线、站台安全线/栏杆、灯池、楼体霓虹条和招牌、漂浮尘埃粒子，以及轻量 bloom 泛光；窄屏自动关闭 bloom。
 - 所有贴图、音效和 synthwave 背景音乐都是运行时程序生成，没有外部 CDN 或版权素材；音乐随距离轻微提速，暂停/结算时停止。
 
 ## 构建

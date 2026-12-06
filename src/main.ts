@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BEST_KEY } from './config';
 import { Sfx } from './audio';
 import { Runner } from './runner';
@@ -54,11 +58,66 @@ const rim = new THREE.DirectionalLight(0xff5fd0, 0.34);
 rim.position.set(-10, 12, -22);
 scene.add(sun, fill, rim);
 
+// Slow drifting embers: cheap atmosphere that also sells forward motion.
+const MOTE_COUNT = 170;
+const motePositions = new Float32Array(MOTE_COUNT * 3);
+const moteColors = new Float32Array(MOTE_COUNT * 3);
+const motePalette = [0x5ff0ff, 0xffc76b, 0xff4fd8, 0xa9c6ff];
+const moteColor = new THREE.Color();
+for (let i = 0; i < MOTE_COUNT; i++) {
+  motePositions[i * 3] = (Math.random() - 0.5) * 26;
+  motePositions[i * 3 + 1] = 0.2 + Math.random() * 9;
+  motePositions[i * 3 + 2] = -60 + Math.random() * 72;
+  moteColor.setHex(motePalette[i % motePalette.length]);
+  moteColors[i * 3] = moteColor.r;
+  moteColors[i * 3 + 1] = moteColor.g;
+  moteColors[i * 3 + 2] = moteColor.b;
+}
+const moteGeo = new THREE.BufferGeometry();
+moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+moteGeo.setAttribute('color', new THREE.BufferAttribute(moteColors, 3));
+const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
+  size: 0.11,
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.62,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+}));
+motes.frustumCulled = false;
+scene.add(motes);
+
+function updateMotes(dt: number, speed: number): void {
+  const position = moteGeo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < MOTE_COUNT; i++) {
+    let z = position.getZ(i) + speed * dt * 0.32;
+    if (z > 12) {
+      z -= 72;
+      position.setX(i, (Math.random() - 0.5) * 26);
+      position.setY(i, 0.2 + Math.random() * 9);
+    }
+    position.setZ(i, z);
+  }
+  position.needsUpdate = true;
+}
+
 const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 500);
 let baseX = 0;
 let baseY = 5.2;
 let baseZ = 8.8;
 let lookY = 1.15;
+
+// Bloom sells the neon city; skip it on very narrow phones where fill-rate is
+// the limiting factor.
+const bloomEnabled = window.innerWidth >= 560
+  && new URLSearchParams(location.search).get('bloom') !== '0';
+let composer: EffectComposer | null = null;
+if (bloomEnabled) {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.52, 0.45, 0.82));
+  composer.addPass(new OutputPass());
+}
 
 const sfx = new Sfx();
 const loader = new GLTFLoader();
@@ -136,6 +195,7 @@ function fit(): void {
   const h = window.innerHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(w, h, false);
+  if (composer) composer.setSize(w, h);
   const aspect = w / h;
   camera.aspect = aspect;
   if (aspect < 0.92) {
@@ -543,7 +603,9 @@ function frame(): void {
   }
 
   updateCamera(dt);
-  renderer.render(scene, camera);
+  updateMotes(dt, state === 'running' ? world.speed : 0);
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
 }
 
 requestAnimationFrame(frame);

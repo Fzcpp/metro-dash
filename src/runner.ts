@@ -298,17 +298,18 @@ export class Runner {
           // the train body while the wall run is active.
           this.targetX = wallX;
           this.x += (wallX - this.x) * (1 - Math.exp(-dt * 18));
-          this.y = 1.12 + Math.sin(this.phase * 1.4) * 0.035;
+          const targetY = 1.12 + Math.sin(this.phase * 1.4) * 0.035;
+          this.y += (targetY - this.y) * (1 - Math.exp(-dt * 10));
           this.vy = 0;
         }
       } else if (
         wallCandidate && this.lateralIntent > 0 && this.wallCooldown <= 0
-        && this.y > 0.45 && this.y < 1.95
+        && this.y > 0.12 && this.y < 1.95
       ) {
         this.wall = { obstacle: wallCandidate.obstacle, side: wallCandidate.side };
         this.wallTime = 0;
         this.vy = 0;
-        this.y = Math.max(0.75, Math.min(1.2, this.y));
+        this.y = Math.max(0.3, Math.min(1.2, this.y));
         this.wallStarted = true;
       } else if (this.y <= groundY + 0.01 && this.vy <= 0) {
         this.y = groundY;

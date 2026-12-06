@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 let blob: THREE.Texture | null = null;
 let glow: THREE.Texture | null = null;
+let sunTex: THREE.Texture | null = null;
 
 function canvasTexture(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, w = 128, h = 128): THREE.Texture {
   const canvas = document.createElement('canvas');
@@ -46,6 +47,27 @@ export function getGlowTexture(): THREE.Texture {
     });
   }
   return glow;
+}
+
+/** Striped synthwave sun, generated once and shared by the sky. */
+export function getSunTexture(): THREE.Texture {
+  if (!sunTex) {
+    sunTex = canvasTexture((ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#ffe36e');
+      g.addColorStop(0.5, '#ff9a4c');
+      g.addColorStop(1, '#ff4f8b');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, w / 2 - 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 7; i++) {
+        ctx.fillRect(0, h * 0.56 + i * 11, w, 2.5 + i * 0.9);
+      }
+    }, 256, 256);
+  }
+  return sunTex;
 }
 
 export function makeShadow(size: number, opacity = 0.45): THREE.Mesh {
@@ -238,10 +260,16 @@ export function createSky(): THREE.Group {
   group.add(stars);
 
   const sun = new THREE.Mesh(
-    new THREE.CircleGeometry(13, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffb15a, fog: false }),
+    new THREE.PlaneGeometry(32, 32),
+    new THREE.MeshBasicMaterial({
+      map: getSunTexture(),
+      transparent: true,
+      fog: false,
+      depthWrite: false,
+    }),
   );
   sun.position.set(-58, 34, -206);
+  sun.renderOrder = -8;
   group.add(sun);
 
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({
