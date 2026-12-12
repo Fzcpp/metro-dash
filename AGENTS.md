@@ -8,9 +8,9 @@
 
 - 运行时 UI 和文案保持全中文。
 - 只使用原创/程序化资产；不引入外部 CDN、字体、贴图、音乐或原作资源。
-- 角色、障碍、金币的正式模型在 `assets/models/src/*.forma`，用全局 `forma` 导出 GLB；不要在 TypeScript 里重新手搭这些模型。
+- 角色、障碍、金币的正式模型在 `assets/models/src/*.forma`，用全局 `sculta` 导出 GLB；不要在 TypeScript 里重新手搭这些模型。
 - 无尽赛道和城市是 `src/world.ts` 的运行时关卡生成器（布局块），不是固定关卡资源；修改时保持布局生成、回收和碰撞一致。
-- 不提交 `node_modules/`、`dist/`、`site/`。GLB 是提交产物，构建/CI 不依赖全局 forma。
+- 不提交 `node_modules/`、`dist/`、`site/`。GLB 是提交产物，构建/CI 不依赖全局 sculta。
 - 游戏部署在总站 `/lowpoly-game/games/metro-dash/`，所有运行时路径必须相对。
 - 退出按钮在 iframe 内通过 `postMessage({ type: 'lowpoly:exit', game: 'metro-dash' })` 交给总站；不要直接操作 `window.top`。
 - 音频必须在用户点击开始后初始化，不能在页面加载时自动播放。
@@ -30,7 +30,7 @@ npm run build
 npm run stage
 ```
 
-- `npm run models` 仅在修改 `.forma` 后执行，需要全局 `forma`；生成 `assets/models/generated/*.glb` 并提交。
+- `npm run models` 仅在修改 `.forma` 后执行，需要全局 `sculta`；生成 `assets/models/generated/*.glb` 并提交。
 - 改 `src/` 后 bump `index.html` 的 `game.js?v=NN`；改 `styles.css` 后 bump `styles.css?v=NN`。
 - `npm run stage` 会校验 7 个模型 GLB 并复制到 `site/`。
 
@@ -44,7 +44,7 @@ npm run stage
   - `assets/models/src/metro_train_ramp.forma`（橙色登车坡道）
   - `assets/models/src/metro_coin.forma`
   - `assets/models/src/metro_powerups.forma`（shield / magnet / x2）
-- forma 使用 Z-up；导出 GLB 时自动转 Y-up。Three 里的 `x` 对应 forma `x`，`y` 对应 forma `z`，`z` 对应 forma `-y`。
+- Sculta 使用 Z-up；导出 GLB 时自动转 Y-up。Three 里的 `x` 对应 sculta `x`，`y` 对应 sculta `z`，`z` 对应 sculta `-y`。
 - 角色的部件名必须和 `src/runner.ts` 的 `attach` 列表一致（torso/head/arm_l/…）。
 - 改了模型后先 `npm run models`，再 `npm run build && npm run stage`，并在浏览器里看角色/障碍实际比例。
 - 尺寸基准：角色碰撞高度 `1.68`、列车车顶 `2.50`、坡道长 `3.8`（`world.ts` 的 `train.top` / `RAMP_LEN`）。改列车/角色比例时同步车顶金币高度、坡道几何、墙跑高度和相机取景。

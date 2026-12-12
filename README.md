@@ -49,10 +49,10 @@ python -m http.server 8765 --directory site
 
 ## 资产
 
-- 角色、三种障碍、金币和三种补给是正式的 forma 模型；橙色登车坡道、车侧攀爬扶手、车顶边缘标记都有独立源文件：
+- 角色、三种障碍、金币和三种补给是正式的 Sculta 模型；橙色登车坡道、车侧攀爬扶手、车顶边缘标记都有独立源文件：
   - 源文件：`assets/models/src/*.forma`
   - 导出 GLB：`assets/models/generated/*.glb`（已提交）
-  - 重新导出：`npm run models`（需要全局 `forma` 命令）
+  - 重新导出：`npm run models`（需要全局 `sculta` 命令）
 - 无尽赛道、城市和霓虹窗是运行时关卡生成器拼装的布局，不使用固定关卡资源。
 - 场景美术：接触网与馈线、站台安全线/栏杆、灯池、楼体霓虹条和招牌、漂浮尘埃粒子，以及轻量 bloom 泛光；窄屏自动关闭 bloom。
 - 所有贴图、音效和 synthwave 背景音乐都是运行时程序生成，没有外部 CDN 或版权素材；音乐随距离轻微提速，暂停/结算时停止。
@@ -73,14 +73,14 @@ npm run models  # 仅在修改 .forma 后需要
 src/
   main.ts       应用外壳、UI、输入、主循环
   world.ts      无尽赛道/城市生成、障碍/金币、碰撞
-  runner.ts     forma 角色的运行时骨骼与动画
+  runner.ts     Sculta 角色的运行时骨骼与动画
   visuals.ts    天空、接触阴影、程序化材质/贴图
   audio.ts      声音合成
   config.ts     车道/速度/玩家尺寸
 assets/models/
-  src/          forma 源文件
+  src/          Sculta 源文件
   generated/    已提交的 GLB
 tools/
-  build_models.mjs  forma → GLB
+  build_models.mjs  sculta → GLB
   stage-site.mjs    生成 site/
 ```
